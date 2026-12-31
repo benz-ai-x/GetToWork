@@ -1,0 +1,50 @@
+{
+  "name": "@benz-ai-x/dsh-get-to-work",
+  "version": "0.1.0-rc.1",
+  "description": "Get To Work · DSH 个人工作看板",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.4.0-rc.2"
+  },
+  "main": "./src/host.js",
+  "exports": {
+    ".": "./src/host.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "src/*.js",
+    "lib/client.js",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "npm run build && node scripts/dev.mjs",
+    "dev:desktop": "npm run build && node scripts/dev.mjs --desktop",
+    "test": "npm run build && node --test tests/*.test.js",
+    "test:dsh": "npm run build && node --test tests/dsh.e2e.js",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7",
+    "playwright": "1.58.2"
+  }
+}

@@ -1,0 +1,3 @@
+- insert:
+    - id: get-to-work
+      name: '@benz-ai-x/dsh-get-to-work'
