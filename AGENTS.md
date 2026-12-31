@@ -1,0 +1,32 @@
+# Repository Guidelines
+
+Get To Work is a DSH Web plugin for personal schedules and tasks across WeCom and Feishu. See `docs/` for the approved product scope and release plan.
+
+## Project Structure
+
+`src/host.js` registers the DSH owner route. The React entry in `src/client.jsx` contributes the sidebar and main panel. `cordis.patch.yml` adds the plugin to a profile. Keep build and development scripts in `scripts/`, automated checks in `tests/`, and generated bundles in the ignored `lib/` directory.
+
+## Build, Test, and Development
+
+Use Node.js `^24.22.3 || >=26.13.1` with npm. Point `DSH_CLI` at DSH `0.4.0-rc.2` as described in `README.md`.
+
+- `npm ci` installs locked development dependencies.
+- `npm run build` bundles the client with esbuild. DSH supplies React.
+- `npm run dev -- --empty` starts an isolated DSH Web profile.
+- `npm test` builds and runs Node test cases.
+- `npm run test:dsh` runs Playwright against a temporary DSH instance.
+- `npm pack` builds a local installable archive.
+
+## Coding Style and Naming
+
+Use two spaces for JavaScript, JSX, and nested Markdown lists. Prefer ESM, single quotes and descriptive camelCase names. Use backticks for commands and paths. No formatter or linter is configured.
+
+## Testing
+
+Use `node:test` with descriptive behavior names in `*.test.js`. Add regression tests for fixes and keep browser checks in `*.e2e.js`. Use synthetic identities for automated tests. Never commit sign-in URLs, credentials or account data. No coverage threshold is configured.
+
+## Commits and Pull Requests
+
+Use short, imperative subjects such as `Document local setup`. Keep each commit focused on one change.
+
+In pull requests, explain the change and its purpose, link related issues, and list the checks you ran and their results. Include screenshots for visible UI changes. If a check could not run, explain why.

@@ -1,0 +1,43 @@
+.gtw-board {
+  --gtw-line: color-mix(in srgb, currentColor 14%, transparent);
+  --gtw-muted: color-mix(in srgb, currentColor 72%, transparent);
+  --gtw-bg: color-mix(in srgb, currentColor 4%, transparent);
+  --gtw-blue: light-dark(#2456c9, #9ebeff);
+  --gtw-green: light-dark(#08705b, #6edac2);
+  --gtw-warn: light-dark(#97440a, #ffc085);
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  font-size: 14px;
+  line-height: 1.6;
+  container-type: inline-size;
+}
+.gtw-board * { box-sizing: border-box }
+.gtw-content { max-width: 840px; margin: auto; padding: 46px 32px 60px }
+.gtw-board header, .gtw-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
+.gtw-board h1, .gtw-board h2, .gtw-board h3 { margin: 0; font-weight: 600; line-height: 1.35 }
+.gtw-board h1 { font-size: 25px; letter-spacing: -.6px }
+.gtw-board h2 { font-size: 19px }
+.gtw-board h3 { font-size: 16px }
+.gtw-board p { margin: 8px 0 0; color: var(--gtw-muted); overflow-wrap: anywhere }
+.gtw-board code { font-size: 12px }
+.gtw-title { padding-bottom: 32px }
+.gtw-logo, .gtw-symbol { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-weight: 650 }
+.gtw-logo { background: #2456c9; color: white }
+.gtw-symbol.wecom, .gtw-status.connected { color: var(--gtw-green); background: color-mix(in srgb,currentColor 10%,transparent) }
+.gtw-symbol.feishu { color: var(--gtw-blue); background: color-mix(in srgb,currentColor 10%,transparent) }
+.gtw-board button { color: inherit; background: transparent; font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid var(--gtw-line); border-radius: 8px; cursor: pointer }
+.gtw-board button:hover:enabled { background: var(--gtw-bg) }
+.gtw-board button:disabled { cursor: default; opacity: .65 }
+.gtw-board header button { margin-inline-start: auto }
+.gtw-board button:focus-visible { outline: 2px solid var(--gtw-blue); outline-offset: 3px }
+.gtw-source { border: 1px solid var(--gtw-line); border-radius: 14px; padding: 20px 22px; margin-top: 18px }
+.gtw-source header { margin-bottom: 14px }
+.gtw-badge, .gtw-status { display: inline-flex; font-size: 12px; border-radius: 6px; padding: 2px 8px; background: var(--gtw-bg) }
+.gtw-badge, .gtw-status.disconnected, .gtw-board [role=alert] { color: var(--gtw-warn) }
+@container (max-width: 520px) {
+  .gtw-content { padding: 24px 14px }
+  .gtw-source { padding: 16px }
+  .gtw-board header { gap: 7px }
+}
