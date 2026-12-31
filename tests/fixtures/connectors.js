@@ -90,6 +90,22 @@ export function connectorFixture(root) {
       return config
     },
     read: source => read(file(source)),
-    replace: (source, records) => save(file(source), records),
+    moveLastEvent(source) {
+      const records = read(file(source))
+      const event = records.events.at(-1)
+      // Shift the exact value the host wrote. Do not use the test runner's TZ.
+      if (source === 'wecom') {
+        const later = time => new Date(Date.parse(time.replace(' ', 'T') + 'Z') + 900000)
+          .toISOString().slice(0, 19).replace('T', ' ')
+        event.begin_time = later(event.begin_time)
+        event.end_time = later(event.end_time)
+      } else {
+        for (const time of [event.start_time, event.end_time]) {
+          time.timestamp = String(Number(time.timestamp) + 900)
+        }
+      }
+      save(file(source), records)
+      return records.writes.at(-1).id
+    },
   }
 }

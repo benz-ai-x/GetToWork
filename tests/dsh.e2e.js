@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { connectorFixture } from './fixtures/connectors.js'
-import { at, dayKey, midnight, wall } from '../src/time.js'
 import { startDsh } from '../scripts/dev.mjs'
 
 function address(child) {
@@ -247,33 +246,23 @@ test('runs the ordinary route through both DSH account plugins and isolated CLI 
     assert.equal(await board.locator('.gt-lab').count(), 0)
     const title = '归档项目资料'
     assert.equal(await taskRow(board, title).count(), 2)
-    const day = midnight(Date.now(), 1)
+    await board.locator('.gt-days button').nth(1).click()
     for (const [source, name, hour] of [['wecom', '企业微信', 13], ['feishu', '飞书', 14]]) {
       await button(board.locator('.gt-filters'), name).click()
       const row = taskRow(board, title)
       await button(row, '安排').click()
       await modal.getByLabel('预计用时').fill('30')
-      await modal.getByLabel('日期').fill(dayKey(day))
       await modal.getByLabel('开始').fill(hour + ':00')
       await button(modal, '保存个人计划').click()
       await button(row, '写入' + name + '日历').click()
       assert.equal(fixture.read(source).writes.length, 0)
       await button(modal, '确认创建个人日程').click()
       await row.getByText(/已写入日历/).waitFor()
-      const records = fixture.read(source)
-      assert.equal(records.writes.length, 1)
-      const event = records.events.at(-1)
-      if (source === 'wecom') {
-        event.begin_time = wall(at(day, hour, 15))
-        event.end_time = wall(at(day, hour, 45))
-      } else {
-        event.start_time.timestamp = String(at(day, hour, 15) / 1000)
-        event.end_time.timestamp = String(at(day, hour, 45) / 1000)
-      }
-      fixture.replace(source, records)
+      assert.equal(fixture.read(source).writes.length, 1)
+      const id = fixture.moveLastEvent(source)
       await button(board, '刷新').click()
-      await board.getByText(/原端时间与提交时不同/).nth(source === 'wecom' ? 0 : 1).waitFor()
-      await board.locator('.gt-days button').nth(1).click()
+      await board.locator('.gt-history p').filter({ has: page.locator('.gt-tag.' + source) })
+        .filter({ hasText: id }).filter({ hasText: '原端时间与提交时不同' }).waitFor()
       const linked = board.locator('.gt-event').filter({ hasText: title })
       await linked.filter({ hasText: hour + ':15–' + hour + ':45' }).waitFor()
       assert.equal(await linked.count(), 1)
