@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { statSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { connectorFixture } from './fixtures/connectors.js'
@@ -52,6 +54,17 @@ async function openBoard(t, { lab = true, mock, timezoneId, prepare } = {}) {
   t.after(() => assert.deepEqual(errors, []))
   return page
 }
+
+test('creates the default DSH workspace inside the temporary home', async t => {
+  let workspace
+  await openBoard(t, {
+    prepare(home) {
+      workspace = join(home, 'Documents', 'deepseek-harness', 'default-workspace')
+      return ''
+    },
+  })
+  await t.waitFor(() => assert.ok(statSync(workspace).isDirectory()))
+})
 
 test('opens in a clean DSH Web profile and navigates to Plugins', async t => {
   const page = await openBoard(t, { lab: false })

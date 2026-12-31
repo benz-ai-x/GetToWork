@@ -28,7 +28,9 @@ function isolatedProfile({ desktop, lab, root, mock, prepare }) {
   const dependencies = { [manifest.name]: 'link:' + resolve(root) }
   // The demo has no need for desktop control. Model integration tests use
   // only the official, local, keyless mock adapter.
-  let patch = '- id: cua-runtime\n  disabled: true\n- id: locale\n  config:\n    preference: zh\n'
+  // DSH can resolve the system Documents folder independently of HOME.
+  let patch = '- id: cua-runtime\n  disabled: true\n- id: locale\n  config:\n    preference: zh\n' +
+    '- id: workspace-controller\n  config:\n    documentsDirectory: ' + JSON.stringify(join(home, 'Documents')) + '\n'
   if (lab && mock) {
     const name = '@deepseek-ai/dsh-llm-mock'
     linkPackage(profile, name, mock)
