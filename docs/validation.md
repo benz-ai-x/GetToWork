@@ -15,10 +15,15 @@ npm pack --pack-destination "$out"
 tar -xzf "$out"/*.tgz -C "$out"
 export GTW_PACKED_ROOT="$out/package"
 npm run test:dsh
+```
+
+仅在 macOS 上继续执行桌面验收。沿用上一步的 `GTW_PACKED_ROOT`，确认测试窗口中可见「隔离演练」。
+
+```sh
 npm run dev:desktop
 ```
 
-完整验收在 macOS 或 Linux 上运行，确认两项可选测试均未跳过。普通模式测试使用官方 DSH 连接插件和隔离的命令行替身，直接修改替身的日程记录模拟原端改期。它覆盖 DSH 账号注册和子进程调用，真实平台权限与行为仍需单独核实。
+完整 Web 测试可在 macOS 或 Linux 上运行，确认两项可选测试均未跳过。普通模式测试使用官方 DSH 连接插件和隔离的命令行替身，直接修改替身的日程记录模拟原端改期。它覆盖 DSH 账号注册和子进程调用，真实平台权限与行为仍需单独核实。
 
 ## 隔离场景
 
