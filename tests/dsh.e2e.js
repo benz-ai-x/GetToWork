@@ -24,13 +24,13 @@ function address(child) {
   })
 }
 
-async function openBoard(t, lab, mock) {
+async function openBoard(t, lab, mock, timezoneId) {
   const child = startDsh({ lab, root: process.env.GTW_PACKED_ROOT, mock })
   t.after(() => child.kill('SIGTERM'))
   const url = await address(child)
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1360, height: 960 }, locale: 'zh-CN' })
+  const page = await browser.newPage({ viewport: { width: 1360, height: 960 }, locale: 'zh-CN', timezoneId })
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   page.setDefaultTimeout(10000)
@@ -61,7 +61,6 @@ test('opens in a clean DSH Web profile and navigates to Plugins', async t => {
   await page.getByText('Get To Work', { exact: true }).first().click()
   await board.getByText('未安装', { exact: true }).nth(1).waitFor()
 })
-
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const taskRow = (page, name) => page.getByRole('article', { name, exact: true })
@@ -163,4 +162,38 @@ test('adopts locally, cancels and confirms personal writes on both platforms, re
   }
   assert.equal(await board.locator('.gt-event.local').count(), 0)
   await board.getByText(/写入记录 · 4/).waitFor()
+})
+
+test('keeps the host clock and an accepted plan across a meeting change, and separates write refusals', async t => {
+  const page = await openBoard(t, true, undefined, 'America/Los_Angeles')
+  const board = page.locator('.gtw-board')
+  const modal = page.getByRole('dialog')
+  const enableDemo = async label => {
+    await modal.getByLabel(label).click()
+    await modal.getByRole('checkbox', { name: label, checked: true }).waitFor()
+  }
+  const quote = taskRow(board, '发送客户报价单')
+  await board.locator('.gt-status').getByText(/09:00/).waitFor()
+  await button(board, '帮我排今天').click()
+  await button(modal, '开始分析').click()
+  await button(board.locator('.gt-suggestion').first(), '安排到今天').click()
+  await quote.getByText(/个人计划 今天 09:00–09:30/).waitFor()
+  await button(board, '来源与设置').click()
+  await enableDemo('客户沟通提前半小时')
+  await button(modal, '关闭').click()
+  await button(board, '帮我排今天').click()
+  await button(modal, '开始分析').click()
+  await board.getByText(/最长仅 15 分钟/).waitFor()
+  await quote.getByText(/计划受影响/).waitFor()
+  await button(board, '来源与设置').click()
+  await enableDemo('拒绝写入')
+  await button(modal, '关闭').click()
+  await button(quote, '完成 发送客户报价单').click()
+  await button(modal, '确认完成本人待办').click()
+  await quote.getByText(/缺少写权限/).waitFor()
+  assert.equal(await button(quote, '完成 发送客户报价单').isDisabled(), true)
+  await button(board, '来源与设置').click()
+  const source = modal.getByRole('region', { name: '飞书', exact: true })
+  await source.getByText(/待办.*缺少写权限/).waitFor()
+  await source.getByText(/日程.*写权限待核实/).waitFor()
 })
