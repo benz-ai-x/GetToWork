@@ -36,6 +36,10 @@ async function openBoard(t, lab) {
   page.setDefaultTimeout(10000)
   await page.goto(url)
   try {
+    // A new profile asks for the preview notice and a model. No key is needed.
+    await page.getByRole('button', { name: '继续', exact: true }).click()
+    await page.getByRole('button', { name: '添加 API Key', exact: true }).click()
+    await page.getByRole('button', { name: '稍后配置', exact: true }).click()
     await page.getByText('Get To Work', { exact: true }).first().click()
     await page.getByRole('heading', { name: 'Get To Work' }).waitFor()
   } catch (error) {
@@ -54,4 +58,24 @@ test('opens in a clean DSH Web profile and navigates to Plugins', async t => {
   await board.waitFor({ state: 'hidden' })
   await page.getByText('Get To Work', { exact: true }).first().click()
   await board.getByText('未安装', { exact: true }).nth(1).waitFor()
+})
+
+test('checks two identities and independent read permissions without a live account', async t => {
+  const page = await openBoard(t, true)
+  await page.getByText('隔离演练', { exact: true }).waitFor()
+  for (const name of ['企业微信', '飞书']) {
+    const source = page.getByRole('region', { name, exact: true })
+    await source.getByRole('button', { name: '核对身份' }).click()
+    await source.getByText(/组织 …200[12]/).waitFor()
+    for (const kind of ['日程', '待办']) {
+      await source.getByRole('button', { name: '试读' + kind }).click()
+      await source.getByRole('button', { name: '重试' + kind }).waitFor()
+    }
+    assert.equal(await source.locator('.gtw-ok').count(), 2)
+  }
+  await page.getByText('可读取 · 本次为空').waitFor()
+  if (process.env.GTW_SCREENSHOT) await page.screenshot({ path: process.env.GTW_SCREENSHOT })
+  await page.getByRole('button', { name: '刷新状态' }).click()
+  await page.getByRole('button', { name: '核对身份' }).nth(1).waitFor()
+  assert.equal(await page.locator('.gtw-ok').count(), 0)
 })

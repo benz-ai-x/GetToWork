@@ -12,7 +12,7 @@ Use Node.js `^24.22.3 || >=26.13.1` with npm. Point `DSH_CLI` at DSH `0.4.0-rc.2
 
 - `npm ci` installs locked development dependencies.
 - `npm run build` bundles the client with esbuild. DSH supplies React.
-- `npm run dev -- --empty` starts an isolated DSH Web profile.
+- `npm run dev` starts a DSH Web profile with synthetic data. Append `-- --empty` to check the unconfigured state.
 - `npm test` builds and runs Node test cases.
 - `npm run test:dsh` runs Playwright against a temporary DSH instance.
 - `npm pack` builds a local installable archive.

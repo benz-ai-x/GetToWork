@@ -34,6 +34,16 @@
 .gtw-board button:focus-visible { outline: 2px solid var(--gtw-blue); outline-offset: 3px }
 .gtw-source { border: 1px solid var(--gtw-line); border-radius: 14px; padding: 20px 22px; margin-top: 18px }
 .gtw-source header { margin-bottom: 14px }
+.gtw-identity, .gtw-service { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap }
+.gtw-identity span, .gtw-service time, .gtw-board .gtw-note { display: block; font-size: 13px; color: var(--gtw-muted) }
+.gtw-identity strong { display: block; margin-bottom: 3px; overflow-wrap: anywhere }
+.gtw-board .gtw-primary { background: #2456c9; border-color: transparent; color: white; font-weight: 500 }
+.gtw-board .gtw-primary:hover:enabled { background: #1e48a8 }
+.gtw-checks { border-top: 1px solid var(--gtw-line); margin-top: 14px; padding-top: 6px }
+.gtw-service { margin: 8px auto }
+.gtw-service span { font-size: 13px }
+.gtw-ok { color: var(--gtw-green) }
+.gtw-issue { color: var(--gtw-warn) }
 .gtw-badge, .gtw-status { display: inline-flex; font-size: 12px; border-radius: 6px; padding: 2px 8px; background: var(--gtw-bg) }
 .gtw-badge, .gtw-status.disconnected, .gtw-board [role=alert] { color: var(--gtw-warn) }
 @container (max-width: 520px) {

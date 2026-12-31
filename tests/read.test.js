@@ -1,0 +1,93 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
+import { CheckError, createChecks, decode, probeArgs, reading, runJson } from '../src/read.js'
+import { createLab } from '../src/lab.js'
+import { createRoute } from '../src/host.js'
+
+const signal = new AbortController().signal
+
+test('selects user scope, first-page samples and local dates at a year boundary', () => {
+  const now = new Date(2026, 11, 31, 23, 0)
+  assert.deepEqual(probeArgs('feishu', 'calendar', now), [
+    'calendar', '+agenda', '--as', 'user', '--start', '2026-12-31', '--end', '2027-01-01', '--json',
+  ])
+  assert.ok(probeArgs('feishu', 'tasks').includes('--complete=false'))
+  assert.ok(probeArgs('wecom', 'calendar', now).includes('2026-12-31 23:59:59'))
+  assert.equal(probeArgs('wecom', 'tasks').at(-1), '1')
+})
+
+test('distinguishes empty, partial, denied and expired results', () => {
+  assert.equal(reading('wecom', 'tasks', { items_count: 0 }), 'empty')
+  assert.equal(reading('wecom', 'calendar', { schedule_list_count: 2, schedule_list: [] }), 'incomplete')
+  assert.equal(reading('feishu', 'tasks', { items: [], has_more: true }), 'incomplete')
+  assert.equal(reading('feishu', 'calendar', {}), 'incomplete')
+  for (const [errcode, message] of [[850003, 'expired'], [853006, 'restricted'], [850002, 'denied'], [99991672, 'denied']]) {
+    assert.throws(() => decode({ errcode, help_message: 'secret' }, 1), { message })
+  }
+  assert.throws(() => decode({ ok: true, partial: true }), CheckError)
+  assert.throws(() => decode({ ok: true }, null), CheckError)
+})
+
+test('refuses mixed tenants and missing WeCom authorization before reading content', async () => {
+  const checks = createChecks()
+  const auth = await createLab().runner('feishu')(['auth', 'status'])
+  auth.identities.user.tenantKey = 'other'
+  await assert.rejects(checks.identify('feishu', async () => auth, signal), /identity/)
+  await assert.rejects(checks.identify('wecom', async () => ({ bot_id: 'solo' }), signal), /identity/)
+})
+
+test('rejects an identity changed during a read and rejects a replaced check', async () => {
+  const checks = createChecks()
+  const run = createLab().runner('feishu')
+  const { token } = await checks.identify('feishu', run, signal)
+  let changed = false
+  const switched = async args => {
+    const data = await run(args)
+    if (changed) data.identities.user.openId = 'ou_other'
+    if (args[0] === 'task') changed = true
+    return data
+  }
+  await assert.rejects(checks.probe('feishu', token, 'tasks', switched, signal), /changed/)
+  await checks.identify('feishu', run, signal)
+  await assert.rejects(checks.probe('feishu', token, 'tasks', run, signal), /changed/)
+})
+
+test('a revoked calendar leaves tasks usable and can be checked again after recovery', async () => {
+  const lab = createLab()
+  const run = lab.runner('wecom')
+  let revoked = true
+  lab.runner = () => args => {
+    if (args[0] === 'calendar' && revoked) throw new CheckError('expired')
+    return run(args)
+  }
+  const fetch = createRoute({}, signal, lab)
+  const post = async body => (await fetch(new Request('https://example.invalid', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, source: 'wecom' }),
+  }))).json()
+  const identity = await post({ action: 'identify' })
+  assert.equal(identity.person, '…1001')
+  assert.ok(!JSON.stringify(identity).includes('wo_demo'))
+  const probe = kind => post({ action: 'probe', kind, token: identity.token })
+  assert.equal((await probe('calendar')).state, 'expired')
+  assert.equal((await probe('tasks')).state, 'readable')
+  revoked = false
+  assert.equal((await probe('calendar')).state, 'empty')
+})
+
+test('host subprocess transport limits output and discards diagnostics', async () => {
+  const runtime = (out, exitCode) => ({
+    resolveExecutable: async bin => bin,
+    spawn({ argv }) {
+      assert.deepEqual(argv, ['/fixture', 'identity', 'whoami'])
+      return {
+        stdout: Readable.from([Buffer.from(out)]), stderr: Readable.from([Buffer.from('sensitive')]),
+        done: Promise.resolve({ exitCode }), terminate() {}, waitForExit() {},
+      }
+    },
+  })
+  const invoke = (out, code) => runJson(runtime(out, code), '/fixture', ['identity', 'whoami'], signal)
+  assert.deepEqual(await invoke('{"ok":true,"data":{"x":1}}', 0), { x: 1 })
+  await assert.rejects(invoke('sensitive', 1), { message: 'unavailable' })
+  await assert.rejects(invoke('x'.repeat(1048577), 0), { message: 'tooLarge' })
+})

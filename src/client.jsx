@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { platforms, providers, endpoint } from './platforms.js'
 import styles from './panel.css'
 
@@ -24,7 +24,85 @@ function Mark({ size = 20 }) {
   </svg>
 }
 
-function Source({ source, phase, navigate }) {
+const reasons = {
+  invalid: '请刷新后重新操作。',
+  changed: '账号已变化或核对已过期，请刷新状态并重新核对身份。',
+  identity: '未能确认本人身份，请先核对授权。',
+  expired: '授权已过期，请在原平台续期后重试。',
+  restricted: '所在企业尚未开放此服务。',
+  denied: '缺少读取权限，请补充授权后重试。',
+  incomplete: '返回结果不完整，请重试。',
+  tooLarge: '数据量超过试读限制。',
+  unavailable: '检查失败，请核对官方插件及其连接后重试。',
+  readable: '可读取',
+  empty: '可读取 · 本次为空',
+}
+const services = { calendar: '日程', tasks: '待办' }
+
+function Checks({ source, lab }) {
+  const [identity, setIdentity] = useState(null)
+  const [results, setResults] = useState({})
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const request = useRef(null)
+  useEffect(() => () => request.current?.abort(), [])
+
+  async function check(kind) {
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(kind)
+    setError('')
+    try {
+      if (kind === 'identify') {
+        setResults({})
+        setIdentity(null)
+        setIdentity(await call('identify', { source }, controller.signal))
+      } else {
+        const result = await call('probe', { source, token: identity.token, kind }, controller.signal)
+        setResults(previous => ({ ...previous, [kind]: result }))
+      }
+    } catch (err) {
+      setIdentity(null)
+      setResults({})
+      setError(reasons[err.message] || reasons.unavailable)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return <>
+    <div className="gtw-identity">
+      {identity ? <div>
+        <strong>{identity.name || '本人'} {identity.person}</strong>
+        <span>组织 {identity.org || '未返回，请在原平台核对'} · {source === 'wecom' ? '机器人' : '应用'} {identity.authority}</span>
+      </div> : <span>试读前，请先确认本人和所在组织。</span>}
+      <button className={identity ? '' : 'gtw-primary'} disabled={!!busy} onClick={() => check('identify')}>
+        {busy === 'identify' ? '核对中…' : identity ? '重新核对' : '核对身份'}
+      </button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {identity && <div className="gtw-checks" aria-live="polite">
+      {Object.entries(services).map(([kind, title]) => {
+        const result = results[kind]
+        const ok = ['readable', 'empty'].includes(result?.state)
+        const reading = busy === kind
+        return <div className="gtw-service" key={kind}>
+          <div className="gtw-row">
+            <strong>{title}</strong>
+            <span className={result && !reading ? ok ? 'gtw-ok' : 'gtw-issue' : ''}>
+              {reading ? '试读中…' : result ? reasons[result.state] : '未检查'}
+            </span>
+            {result && <time dateTime={result.checkedAt}>{new Date(result.checkedAt).toLocaleTimeString('zh-CN')}</time>}
+          </div>
+          <button disabled={!!busy} onClick={() => check(kind)}>{result ? '重试' : '试读'}{title}</button>
+        </div>
+      })}
+    </div>}
+    {identity && <p className="gtw-note">只检查今日安排和待办样本是否可读，不显示或保存正文。</p>}
+  </>
+}
+
+function Source({ source, phase, navigate, lab }) {
   const { title, bundle } = platforms[source]
   const missing = phase === 'missing'
   return <section aria-label={title} className="gtw-source">
@@ -32,9 +110,9 @@ function Source({ source, phase, navigate }) {
       <span className={'gtw-symbol ' + source} aria-hidden="true">{source === 'feishu' ? '飞' : '企'}</span>
       <h3>{title}</h3>
       <span className={'gtw-status ' + phase}>{states[phase]}</span>
-      <button onClick={() => navigate(missing ? null : bundle)}>{missing ? '打开插件管理' : '管理连接'}</button>
+      {!lab && <button onClick={() => navigate(missing ? null : bundle)}>{missing ? '打开插件管理' : '管理连接'}</button>}
     </header>
-    {phase === 'connected' ? <p>已连接账号，请分别核对日程和待办的授权范围。</p> :
+    {phase === 'connected' ? <Checks source={source} lab={lab}/> :
       <p>{missing ? <>在 DSH 插件管理中安装「{title}」并完成授权。<br/><code>{bundle}</code></> :
         phase === 'checking' ? '正在检查连接…' : '请在 DSH 插件页核对账号授权，然后刷新连接状态。'}</p>}
   </section>
@@ -66,10 +144,11 @@ function Board({ navigate }) {
         <h2>应用连接</h2>
         <button onClick={() => refresh(n => n + 1)} disabled={!snapshot}>{snapshot ? '刷新状态' : '检查中…'}</button>
       </header>
-      <p>选择工作来源，分别检查日程与待办权限。只连接一个平台也可以使用。</p>
+      <p>{snapshot?.lab ? '当前为隔离演练，所有账号和事项均为虚构数据。操作不会发送到企业微信或飞书。' :
+        '选择工作来源，分别检查日程与待办权限。只连接一个平台也可以使用。'}</p>
       {snapshot?.error && <p role="alert">暂时无法获取连接状态，请重试。</p>}
       {providers.map(source => <Source key={source + version} source={source}
-        phase={snapshot ? snapshot.states?.[source] || 'unknown' : 'checking'} navigate={navigate}/>)}
+        phase={snapshot ? snapshot.states?.[source] || 'unknown' : 'checking'} lab={snapshot?.lab} navigate={navigate}/>)}
     </div>
   </div>
 }
