@@ -119,7 +119,7 @@ export function Agenda({ view, board, source, edit, focus }) {
   </section>
 }
 
-export function Tasks({ board, source, group, setGroup, edit, run, impacted }) {
+export function Tasks({ board, source, group, setGroup, edit, inspect, run, impacted }) {
   const items = board.tasks.filter(item => !source || item.source === source)
   return <section className="gt-panel gt-tasks" aria-label="本人待办">
     <header><h2><Icon name="list" size={18}/>我的待办</h2>
@@ -141,8 +141,11 @@ export function Tasks({ board, source, group, setGroup, edit, run, impacted }) {
           const pending = pendingFor(board, task.key)
           return <article key={task.key} className="gt-task" aria-label={task.title}>
             <div className="gt-line">
-              <button className="gt-tick" disabled={!task.writable || pending || !canWrite(write.tasks)} onClick={() => preview('tasks')}
-                aria-label={'完成 ' + task.title} title="预览完成本人待办"><Icon name="check" size={14}/></button>
+              <button className="gt-tick" disabled={pending || (task.writable && !canWrite(write.tasks))}
+                onClick={() => task.writable ? preview('tasks') : inspect(task)}
+                aria-label={(task.writable ? '完成 ' : '核对范围 ') + task.title}
+                title={task.writable ? '预览完成本人待办' : '核对待办范围，只读'}>
+                <Icon name={task.writable ? 'check' : 'alert'} size={14}/></button>
               <div className="gt-grow">
                 <div className="gt-row"><strong>{task.title}</strong>{plan?.priority && <span className="gt-priority">优先</span>}</div>
                 <div className="gt-row gt-meta"><Tag source={task.source}/><small>{dueText(task, board.now)}</small>
@@ -152,7 +155,8 @@ export function Tasks({ board, source, group, setGroup, edit, run, impacted }) {
                 {impacted.includes(task.key) && <p className="gt-warn">计划受影响，请重新核对</p>}
                 {!canWrite(write.tasks) && <small>{writeStatus[write.tasks]}，请到来源与设置处理。</small>}
                 {plan?.start && !task.linked && !canWrite(write.calendar) && <small>日程{writeStatus[write.calendar]}，请到来源与设置处理。</small>}
-                {!task.writable && <small>{messages.unsafe}</small>}
+                {!task.writable && <small>{messages.unsafe}
+                  <button className="gt-link" onClick={() => inspect(task)}>查看影响范围</button></small>}
                 {task.shared && task.writable && <small>多人待办 · 仅完成本人部分</small>}
               </div>
               {!task.linked && <button className="gt-link" disabled={pending} onClick={() => edit(task)}>

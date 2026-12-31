@@ -3,7 +3,7 @@ import { platforms, providers } from './platforms.js'
 import { boardDays, clock, collides, dayKey, midnight, setBoardZone, timeline, zone } from './time.js'
 import { Icon, messages, Modal, Notice, request } from './ui.jsx'
 import { Connections } from './connections.jsx'
-import { AnalysisScope, Plan, Review } from './editors.jsx'
+import { AnalysisScope, Plan, ReadOnlyTask, Review } from './editors.jsx'
 import { Advice, Agenda, History, Summary, Tasks } from './panels.jsx'
 import styles from './panel.css'
 
@@ -139,11 +139,12 @@ function Content({ api, navigate }) {
     setGroup(key)
     requestAnimationFrame(() => grid.current?.querySelector('.gt-tasks')?.scrollIntoView({ block: 'start' }))
   }
+  const inspect = task => open({ type: 'readonly', task: task.key })
   const edit = (task, suggested) => open({ type: 'plan', task: task.key, suggested })
   const close = () => dialog?.type === 'review' ? run('cancel', { id: dialog.preview.id }) : open(null)
   const alert = notice && <Notice danger={notice.danger}>{notice.text}</Notice>
   const titles = {
-    plan: '个人安排', settings: '来源与工作时间', analysis: '帮我排今天',
+    readonly: '核对待办范围', plan: '个人安排', settings: '来源与工作时间', analysis: '帮我排今天',
     review: dialog?.preview?.kind === 'calendar' ? '核对个人日程' : '核对本人待办',
   }
   const task = board.tasks.find(item => item.key === dialog?.task)
@@ -183,7 +184,7 @@ function Content({ api, navigate }) {
       {active && <small>仅筛选事项显示。顶部摘要、冲突和空档仍按全部启用来源计算。</small>}
       <div className="gt-grid" ref={grid}>
         <Agenda {...{ board, view, edit, focus }} source={active}/>
-        <Tasks {...{ board, edit, run, group, setGroup, impacted }} source={active}/>
+        <Tasks {...{ board, edit, inspect, run, group, setGroup, impacted }} source={active}/>
       </div>
       <History board={board}/>
     </>}
@@ -193,6 +194,7 @@ function Content({ api, navigate }) {
         {dialog.type === 'settings' && <Connections {...{ board, run, navigate }}/>}
         {dialog.type === 'analysis' && <AnalysisScope {...{ board, run }}/>}
         {dialog.type === 'plan' && task && <Plan {...{ board, task, day, run }} suggested={dialog.suggested}/>}
+        {dialog.type === 'readonly' && task && <ReadOnlyTask {...{ board, task, close }}/>}
         {dialog.type === 'review' && <Review {...{ board, run }} preview={dialog.preview} cancel={close}/>}
       </fieldset>
       {busy && <p role="status">正在核对，请稍候…</p>}

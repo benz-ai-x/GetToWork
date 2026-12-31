@@ -58,6 +58,18 @@ export function Plan({ board, task, run, suggested, day }) {
   </>
 }
 
+export function ReadOnlyTask({ board, task, close }) {
+  const identity = board.sources[task.source].identity
+  return <>
+    <h3><Tag source={task.source}/>{task.title}</h3>
+    <p>当前账号　{identity.name} {identity.person} · 组织 {identity.org || '请在原端核对'}</p>
+    <Notice danger>{task.shared ? '这项待办有多位负责人。' : '责任信息不完整。'}
+      无法确认只会影响你本人。请在原平台核对其他参与人的进度并处理。</Notice>
+    <Origin revision={board.revision} item={task}/>
+    <div className="gt-row gt-end"><button onClick={close}>返回看板</button></div>
+  </>
+}
+
 export function Review({ preview, board, run, cancel }) {
   const { source, target, kind, identity, shared } = preview
   const event = kind === 'calendar'
