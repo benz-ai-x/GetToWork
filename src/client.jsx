@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { platforms, providers } from './platforms.js'
-import { dayKey, midnight, collides, setBoardZone, timeline, zone, clock } from './time.js'
+import { boardDays, clock, collides, dayKey, midnight, setBoardZone, timeline, zone } from './time.js'
 import { Icon, messages, Modal, Notice, request } from './ui.jsx'
 import { Connections } from './connections.jsx'
 import { AnalysisScope, Plan, Review } from './editors.jsx'
@@ -103,7 +103,7 @@ function useBoard() {
 
 function Days({ board, offset, setDay }) {
   return <nav className="gt-days" aria-label="日程日期">
-    {Array.from({ length: 8 }, (_, i) => {
+    {Array.from({ length: boardDays }, (_, i) => {
       const date = new Date(dayKey(midnight(board.now, i)))
       return <button key={i} aria-pressed={offset === i} onClick={() => setDay(i)}>
         <small>{i ? '周' + '日一二三四五六'[date.getUTCDay()] : '今天'}</small>

@@ -1,4 +1,9 @@
 export const minute = 60000
+export const boardDays = 8
+export const horizon = now => midnight(now, boardDays)
+// Leave time to read a live suggestion. The isolated scenario uses a fixed clock.
+export const planningStart = board => board.lab ? board.now : board.now + 2 * minute
+
 // The client adopts the time zone of its DSH host. Model, editor and CLI
 // boundaries all carry actual instants, including across daylight saving.
 let boardZone

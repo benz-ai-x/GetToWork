@@ -4,7 +4,7 @@ import { CheckError } from './read.js'
 import { canWrite, pendingFor } from './policy.js'
 import { requireTask } from './planning.js'
 import { receipt } from './records.js'
-import { collides, midnight } from './time.js'
+import { collides, horizon, midnight } from './time.js'
 
 const refused = new Set(['denied', 'restricted', 'expired', 'rejected', 'unsafe'])
 const blocked = new Set(['denied', 'expired', 'restricted'])
@@ -120,7 +120,7 @@ async function reconcileCalendar(frame, session, job) {
       if (plan) frame.state.plans[job.task] = { minutes: plan.minutes, priority: plan.priority }
       return
     }
-    if (event && event.end > midnight(frame.now) && event.start < midnight(frame.now, 8)) frame.events.push(event)
+    if (event && event.end > midnight(frame.now) && event.start < horizon(frame.now)) frame.events.push(event)
   }
   if (!event) {
     if (job.status === 'verified') job.missing = true

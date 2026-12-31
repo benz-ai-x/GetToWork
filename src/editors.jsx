@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { platforms, providers } from './platforms.js'
-import { clock, dayKey, inputTime, findSlot, midnight, minute, timeRange, zone } from './time.js'
+import { boardDays, clock, dayKey, inputTime, findSlot, midnight, minute, planningStart, timeRange, zone } from './time.js'
 import { dateText, dueText, Icon, Notice, Origin, Tag } from './ui.jsx'
 
 export function Plan({ board, task, run, suggested, day }) {
@@ -15,7 +15,7 @@ export function Plan({ board, task, run, suggested, day }) {
   const start = inputTime(date, time)
   const end = start + Number(minutes) * minute
   const missed = !!task.due && end > task.due
-  const from = Math.max(board.now + (board.lab ? 0 : 2 * minute), inputTime(date, '00:00'))
+  const from = Math.max(planningStart(board), inputTime(date, '00:00'))
   const slot = board.calendarReady && date && Number(minutes) > 0 &&
     findSlot(board.events.filter(event => event.key !== task.key), from, Number(minutes), task.due, board.hours)
   const save = mode => run('plan', {
@@ -35,7 +35,7 @@ export function Plan({ board, task, run, suggested, day }) {
         <label><input type="checkbox" checked={priority} onChange={e => prioritize(e.target.checked)}/>优先处理</label>
       </div>
       <div className="gt-row">
-        <label>日期<input type="date" min={dayKey(board.now)} max={dayKey(midnight(board.now, 7))} value={date}
+        <label>日期<input type="date" min={dayKey(board.now)} max={dayKey(midnight(board.now, boardDays - 1))} value={date}
           onChange={e => { pick(e.target.value); late(false) }}/></label>
         <label>开始<input type="time" value={time} onChange={e => { setTime(e.target.value); late(false) }}/></label>
         {time && minutes && <span>至 {clock(end)}</span>}

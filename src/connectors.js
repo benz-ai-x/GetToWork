@@ -1,6 +1,6 @@
 import { CheckError, readIdentity } from './read.js'
 import { accountKey, clean, eventRecord, identifier, link, receipt, taskRecord, uniqueTasks } from './records.js'
-import { midnight, wall, zone } from './time.js'
+import { horizon, midnight, wall, zone } from './time.js'
 
 export const services = ['calendar', 'tasks']
 export const allowedError = error => error instanceof CheckError ? error.message : 'unavailable'
@@ -159,7 +159,7 @@ export async function readSource(session, now, selected = []) {
   const result = { events: [], tasks: [], calendars: [], access: {} }
   for (const service of services) {
     try {
-      if (service === 'calendar') Object.assign(result, await session.adapter.listEvents(session, midnight(now), midnight(now, 8), selected))
+      if (service === 'calendar') Object.assign(result, await session.adapter.listEvents(session, midnight(now), horizon(now), selected))
       else result.tasks = await listTasks(session)
       result.access[service] = service === 'calendar' && result.problem ? result.problem : 'ok'
     } catch (error) {

@@ -1,6 +1,6 @@
 import { pendingFor } from './policy.js'
 import { CheckError } from './read.js'
-import { collides, findSlot, midnight, minute, timeline } from './time.js'
+import { collides, findSlot, horizon, minute, planningStart, timeline } from './time.js'
 
 export function requireTask(board, key) {
   const task = board.tasks.find(item => item.key === key)
@@ -33,7 +33,7 @@ export function planTask(state, board, input) {
   if (input.mode !== 'schedule') throw new CheckError('invalid')
   const start = input.start
   const end = start + minutes * minute
-  if (!Number.isSafeInteger(start) || start % minute || start < board.now || end > midnight(board.now, 8)) {
+  if (!Number.isSafeInteger(start) || start % minute || start < board.now || end > horizon(board.now)) {
     throw new CheckError('range')
   }
   if (task.due && end > task.due && !input.acceptLate) throw new CheckError('late')
@@ -45,9 +45,6 @@ export function planTask(state, board, input) {
     ...next, start, end, locked: !!input.locked, source: task.source, account: state.pins[task.source],
   }
 }
-
-// Leave time to read a live suggestion. The isolated scenario uses a fixed clock.
-export const planningStart = board => board.lab ? board.now : board.now + 2 * minute
 
 function spaceBefore(gaps, start, limit) {
   return gaps.map(gap => {
