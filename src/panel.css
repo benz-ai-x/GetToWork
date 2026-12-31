@@ -1,57 +1,168 @@
 .gtw-board {
-  --gtw-line: color-mix(in srgb, currentColor 14%, transparent);
-  --gtw-muted: color-mix(in srgb, currentColor 72%, transparent);
-  --gtw-bg: color-mix(in srgb, currentColor 4%, transparent);
-  --gtw-blue: light-dark(#2456c9, #9ebeff);
-  --gtw-green: light-dark(#08705b, #6edac2);
-  --gtw-warn: light-dark(#97440a, #ffc085);
+  --line: light-dark(#e3e6ec,#383c47);
+  --ink: light-dark(#1b2332,#f3f4f6);
+  --sub: light-dark(#626e80,#a9b3c4);
+  --soft: light-dark(#f5f7fa,#242733);
+  --surface: light-dark(#fff,#1d2028);
+  --blue: light-dark(#2857c6,#9cbbff);
+  --tint: light-dark(#eef4ff,#24345b);
+  --green: light-dark(#007466,#7cddc8);
+  --mint: light-dark(#e6f6f2,#173c37);
+  --amber: light-dark(#a65609,#ffbc7e);
+  --warm: light-dark(#fff3e3,#382d26);
+  --red: light-dark(#bd3843,#ff9eaa);
+  --purple: light-dark(#6d43ac,#c3a7ff);
+  --lavender: light-dark(#f3efff,#392d4e);
+  color: var(--ink);
+  background: var(--surface);
   width: 100%;
-  min-width: 0;
   height: 100%;
+  min-width: 0;
   overflow: auto;
-  font-size: 14px;
-  line-height: 1.6;
   container-type: inline-size;
+  font-size: 14px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
 }
 .gtw-board * { box-sizing: border-box }
-.gtw-content { max-width: 840px; margin: auto; padding: 46px 32px 60px }
-.gtw-board header, .gtw-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
-.gtw-board h1, .gtw-board h2, .gtw-board h3 { margin: 0; font-weight: 600; line-height: 1.35 }
-.gtw-board h1 { font-size: 25px; letter-spacing: -.6px }
-.gtw-board h2 { font-size: 19px }
-.gtw-board h3 { font-size: 16px }
-.gtw-board p { margin: 8px 0 0; color: var(--gtw-muted); overflow-wrap: anywhere }
-.gtw-board code { font-size: 12px }
-.gtw-title { padding-bottom: 32px }
-.gtw-logo, .gtw-symbol { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-weight: 650 }
-.gtw-logo { background: #2456c9; color: white }
-.gtw-symbol.wecom, .gtw-status.connected { color: var(--gtw-green); background: color-mix(in srgb,currentColor 10%,transparent) }
-.gtw-symbol.feishu { color: var(--gtw-blue); background: color-mix(in srgb,currentColor 10%,transparent) }
-.gtw-board button { color: inherit; background: transparent; font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid var(--gtw-line); border-radius: 8px; cursor: pointer }
-.gtw-board button:hover:enabled { background: var(--gtw-bg) }
-.gtw-board button:disabled { cursor: default; opacity: .65 }
-.gtw-board header button { margin-inline-start: auto }
-.gtw-board button:focus-visible { outline: 2px solid var(--gtw-blue); outline-offset: 3px }
-.gtw-source { border: 1px solid var(--gtw-line); border-radius: 14px; padding: 20px 22px; margin-top: 18px }
-.gtw-source header { margin-bottom: 14px }
-.gtw-identity, .gtw-service { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap }
-.gtw-identity span, .gtw-service time, .gtw-board .gtw-note { display: block; font-size: 13px; color: var(--gtw-muted) }
-.gtw-identity strong { display: block; margin-bottom: 3px; overflow-wrap: anywhere }
-.gtw-board .gtw-primary { background: #2456c9; border-color: transparent; color: white; font-weight: 500 }
-.gtw-board .gtw-primary:hover:enabled { background: #1e48a8 }
-.gtw-checks { border-top: 1px solid var(--gtw-line); margin-top: 14px; padding-top: 6px }
-.gtw-service { margin: 8px auto }
-.gtw-service span { font-size: 13px }
-.gtw-actions { justify-content: flex-end }
-.gtw-review { padding: 13px; width: 100%; min-width: 0; background: var(--gtw-bg); border-radius: 10px }
-.gtw-review p { margin-top: 3px; font-size: 13px }
-.gtw-review .gtw-row { justify-content: flex-end; margin-top: 10px }
-.gtw-ok { color: var(--gtw-green) }
-.gtw-issue { color: var(--gtw-warn) }
-.gtw-badge, .gtw-status { display: inline-flex; font-size: 12px; border-radius: 6px; padding: 2px 8px; background: var(--gtw-bg) }
-.gtw-badge, .gtw-status.disconnected, .gtw-board [role=alert] { color: var(--gtw-warn) }
-@container (max-width: 520px) {
-  .gtw-content { padding: 24px 14px }
-  .gtw-source { padding: 16px }
-  .gtw-board header { gap: 7px }
+.gtw-board :is(h1,h2,h3,p,dl,dd,fieldset) { margin: 0 }
+.gtw-board :is(h1,h2,h3) { font-weight: 640; line-height: 1.4; color: var(--ink) }
+.gtw-board h1 { font-size: 24px; letter-spacing: -.8px }
+.gtw-board h2,.gtw-board h3 { display: flex; align-items: center; gap: 8px; font-size: 17px }
+.gtw-board h3 { font-size: 15px }
+.gtw-board p { font-size: 13px; color: var(--sub); overflow-wrap: anywhere }
+.gtw-board small,.gtw-board summary { font-weight: 400; font-size: 12px; color: var(--sub) }
+.gtw-board summary { cursor: pointer }
+.gtw-board a { color: var(--blue); text-decoration: underline }
+.gtw-board :is(button,select,input) {
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 6px 11px;
+  font: inherit;
+  font-size: 13px;
+  border-radius: 8px;
+  max-width: 100%;
+}
+.gtw-board button,.gtw-board label,.gt-row,.gtw-board header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.gtw-board :is(button,select) { cursor: pointer; justify-content: center }
+.gtw-board button { gap: 6px; font-weight: 500; transition: background .15s }
+.gtw-board button:hover:enabled { background: var(--soft) }
+.gtw-board :is(button,select):disabled { opacity: .55; cursor: default }
+.gtw-board :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
+.gtw-board input[type=checkbox] { accent-color: var(--blue); padding: 0; margin: 0; width: 15px; height: 15px }
+.gtw-board input[type=number] { width: 80px }
+.gtw-board label { cursor: pointer; font-size: 13px }
+.gtw-board .gt-primary { color: white; background: #2758cd; border-color: transparent; padding-inline: 15px }
+.gtw-board .gt-primary:hover:enabled { background: #1749c1 }
+.gtw-board :is(.gt-plain,.gt-link) { background: transparent; border: none; padding: 3px 5px }
+.gtw-board .gt-link { color: var(--blue); font-size: 13px }
+.gtw-board p .gt-link { display: inline-flex }
+.gtw-board .gt-link:hover:enabled { background: var(--tint) }
+.gt-content { max-width: 1220px; margin-inline: auto; padding: 30px 32px 80px }
+.gt-stack,.gt-account,.gt-form { display: flex; flex-direction: column; gap: 13px }
+.gt-between,.gtw-board header { justify-content: space-between }
+.gt-end { justify-content: flex-end }
+.gt-grow { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.gt-logo { display: grid; place-items: center; background: #2857c6; border-radius: 10px; width: 35px; height: 35px; color: white }
+.gt-top { gap: 14px }
+.gt-status { margin: 9px 0 20px; font-size: 12px; color: var(--sub) }
+.gt-status .gt-plain { font-size: 12px; color: var(--sub); font-weight: 400 }
+.gt-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green) }
+.gt-fault { background: var(--red) }
+.gt-notice,.gt-lab,.gt-priority,.gt-tag { border-radius: 5px; font-size: 12px; line-height: 1.55; padding: 1px 6px; font-weight: 500; white-space: nowrap }
+.gt-lab,.gt-priority,.gt-danger { color: var(--amber); background: var(--warm) }
+.gt-tag.wecom { color: var(--green); background: var(--mint) }
+.gt-tag.feishu { color: var(--blue); background: var(--tint) }
+.gt-tag.local { color: var(--purple); background: var(--lavender) }
+.gt-notice { border-radius: 9px; padding: 10px 14px; margin-block: 10px; font-size: 13px; white-space: normal }
+.gt-notice:not(.gt-danger) { background: var(--mint); color: var(--green) }
+.gt-summary { display: grid; grid-template-columns: 1.45fr 1.2fr .85fr .85fr; padding: 15px 0; border-radius: 13px; background: var(--soft) }
+.gt-summary button { display: block; padding: 0 18px; background: none; text-align: left; border: 0; border-radius: 0; min-width: 0 }
+.gt-summary button+button { border-left: 1px solid var(--line) }
+.gt-summary button:disabled { opacity: 1 }
+.gt-summary button:enabled:hover strong { text-decoration: underline; text-underline-offset: 4px }
+.gt-summary small { display: flex; align-items: center; gap: 6px; min-height: 20px }
+.gt-summary strong { display: block; margin-top: 4px; font-size: 16px; font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.gtw-board .gt-warn,.gt-conflict { color: var(--amber) }
+.gtw-board .gt-red { color: var(--red) }
+.gt-nav { margin: 26px 0 13px }
+.gt-filters { display: flex; padding: 3px; background: var(--soft); border-radius: 10px }
+.gt-filters button,.gt-days button { background: transparent; border: 0; color: var(--sub); font-weight: 400 }
+.gt-filters button { padding: 4px 12px }
+.gt-filters button[aria-pressed=true] { background: var(--surface); box-shadow: 0 1px 4px #0001; color: var(--ink); font-weight: 550 }
+.gt-days { display: grid; grid-template-columns: repeat(8,1fr); gap: 4px; border-block: 1px solid var(--line); padding: 7px 0; margin-bottom: 18px }
+.gt-days button { padding: 8px 2px; gap: 5px }
+.gt-days small { color: inherit }
+.gt-days button[aria-pressed=true] { color: var(--blue); background: var(--tint) }
+.gt-days strong { font-size: 14px; font-weight: 600 }
+.gt-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 18px; margin-top: 8px }
+.gt-panel { min-width: 0; padding: 0 18px 16px; border: 1px solid var(--line); border-radius: 14px }
+.gt-panel header { min-height: 58px; border-bottom: 1px solid var(--line); margin-bottom: 12px; gap: 6px }
+.gt-panel select { font-size: 12px; padding: 4px 7px }
+.gt-panel h2 { font-size: 16px }
+.gt-panel h2 svg { color: var(--sub) }
+.gt-event { padding: 10px 0; border-radius: 7px; overflow-wrap: anywhere }
+.gt-event>summary,.gt-gap { display: grid; grid-template-columns: 88px 1fr; gap: 10px; list-style: none }
+.gt-event time,.gt-gap { font-size: 12px; padding-top: 2px; color: var(--sub) }
+.gt-event summary>div { border-left: 3px solid var(--blue); padding: 0 10px 2px }
+.gt-event.wecom summary>div { border-color: var(--green) }
+.gt-event.local summary>div { border-color: var(--purple) }
+.gt-event strong,.gt-task strong { font-size: 14px; font-weight: 570; color: var(--ink) }
+.gt-event .gt-row,.gt-meta { margin-top: 4px; gap: 6px }
+.gt-event>summary:hover strong { color: var(--blue) }
+.gt-focus { background: var(--tint) }
+.gt-event>.gt-origin,.gt-event>button { margin: 8px 0 0 110px }
+.gt-conflict { margin-top: 6px }
+.gt-gap { padding: 9px 0; border-block: 1px dashed var(--line); margin-block: 5px }
+.gt-gap span { color: var(--green); padding-left: 12px }
+.gt-bucket { font-size: 12px; margin: 13px 0 2px; font-weight: 600; color: var(--sub) }
+.gt-line { display: flex; align-items: flex-start; gap: 10px }
+.gt-task { padding: 10px 0 }
+.gt-task+.gt-task { border-top: 1px solid var(--line) }
+.gt-task .gt-tick { margin-top: 3px; flex: 0 0 17px; width: 17px; height: 17px; padding: 0; border-radius: 5px; color: transparent; border-color: var(--sub) }
+.gt-task .gt-tick:hover:enabled { color: var(--blue); border-color: var(--blue) }
+.gt-task .gt-when { color: var(--purple); margin-top: 5px }
+.gt-task .gt-link { flex-shrink: 0 }
+.gt-task-more { margin: 4px 0 0 27px; justify-content: space-between }
+.gt-origin { font-size: 12px; color: var(--sub); overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 4px; margin-top: 6px }
+.gt-history { margin-top: 18px; padding: 14px; background: var(--soft); border-radius: 10px; overflow-wrap: anywhere }
+.gt-history summary { font-size: 14px; color: inherit; font-weight: 550 }
+.gt-history p { margin-top: 8px }
+.gt-ai { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; padding: 18px; background: linear-gradient(115deg,var(--tint),var(--surface)) }
+.gt-ai h3>svg { color: var(--blue) }
+.gt-suggestion { padding-top: 12px; border-top: 1px solid var(--line) }
+.gt-suggestion p { margin: 5px 0 }
+.gt-suggestion .gt-row { margin-top: 9px }
+.gt-modal { position: fixed; inset: 0; margin: auto; padding: 0; width: min(510px,94vw); max-height: 90vh; overflow: auto; border: 1px solid var(--line); color: var(--ink); background: var(--surface); border-radius: 16px; box-shadow: 0 20px 80px #10224529 }
+.gt-modal::backdrop { background: #18264055; backdrop-filter: blur(2px) }
+.gt-modal.gt-wide { width: min(680px,94vw) }
+.gt-modal-body { padding: 22px }
+.gt-modal-body>.gt-row { margin-bottom: 16px }
+.gt-modal dl { display: grid; grid-template-columns: 74px 1fr; gap: 10px; font-size: 13px }
+.gt-modal dt { color: var(--sub) }
+.gt-modal dd,.gt-modal h3 { overflow-wrap: anywhere; min-width: 0 }
+.gt-form { min-width: 0; padding: 0; border: 0 }
+.gt-group,.gt-account { padding: 14px; border-radius: 12px; border: 1px solid var(--line); min-width: 0 }
+.gt-account { gap: 9px; font-size: 13px; overflow-wrap: anywhere }
+.gt-account button { align-self: flex-start }
+.gt-group legend { color: var(--sub); font-size: 13px; padding-inline: 5px }
+.gt-group .gt-row { gap: 12px }
+.gt-group button { margin-top: 12px }
+@container (max-width: 870px) {
+  .gt-content { padding: 20px 18px 60px }
+  .gt-grid { gap: 12px }
+  .gt-panel { padding-inline: 12px }
+  .gt-days button { flex-direction: column; gap: 0 }
+  .gt-summary button { padding-inline: 10px }
+  .gt-summary strong { font-size: 14px }
+}
+@container (max-width: 680px) {
+  .gt-grid { grid-template-columns: minmax(0,1fr) }
+  .gt-summary { grid-template-columns: 1fr 1fr; row-gap: 18px }
+  .gt-summary button:nth-child(3) { border: 0 }
+  .gt-days { grid-template-columns: repeat(4,1fr) }
+  .gt-content { padding-inline: 12px }
+  .gtw-board h1 { font-size: 20px }
+  .gtw-board .gt-top button { padding: 6px 8px }
 }

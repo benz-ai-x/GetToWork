@@ -45,6 +45,7 @@ export async function sync(state, runtime, signal) {
   const complete = kind => enabled.length > 0 && enabled.every(source => sources[source].access[kind] === 'ok')
   const events = enabled.flatMap(source => sources[source].events)
   const tasks = enabled.flatMap(source => sources[source].tasks)
+    .sort((a, b) => (a.due ?? Infinity) - (b.due ?? Infinity))
   for (const source of providers) {
     delete sources[source].events
     delete sources[source].tasks

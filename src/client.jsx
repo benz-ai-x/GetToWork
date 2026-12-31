@@ -1,193 +1,215 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { platforms, providers, endpoint } from './platforms.js'
+import { platforms, providers } from './platforms.js'
+import { midnight, overlaps, timeline, zone, clock } from './time.js'
+import { Icon, messages, Modal, Notice, request } from './ui.jsx'
+import { Connections } from './connections.jsx'
+import { AnalysisScope, Plan, Review } from './editors.jsx'
+import { Advice, Agenda, History, Summary, Tasks } from './panels.jsx'
 import styles from './panel.css'
 
-const states = {
-  checking: '检查中', connecting: '授权中', connected: '已连接', disconnected: '待授权',
-  missing: '未安装', inactive: '未启用', unknown: '待核对',
-}
-
-async function call(action, params = {}, signal) {
-  const response = await fetch('.' + endpoint, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...params }), signal,
-  })
-  const result = await response.json()
-  if (!response.ok) throw new Error(result.error || 'unavailable')
-  return result
-}
-
-function Mark({ size = 20 }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M7 3v4m10-4v4M3 10h18M11 21H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v3m-9 6 3.5 3.5L22 14"/>
-  </svg>
-}
-
-const reasons = {
-  invalid: '请刷新后重新操作。',
-  changed: '账号已变化或核对已过期，请刷新状态并重新核对身份。',
-  identity: '未能确认本人身份，请先核对授权。',
-  expired: '授权已过期，请在原平台续期后重试。',
-  restricted: '所在企业尚未开放此服务。',
-  denied: '缺少读取权限，请补充授权后重试。',
-  incomplete: '返回结果不完整，请重试。',
-  tooLarge: '数据量超过试读限制。',
-  unavailable: '检查失败，请核对官方插件及其连接后重试。',
-  readable: '可读取',
-  empty: '可读取 · 本次为空',
-}
-const services = { calendar: '日程', tasks: '待办' }
-
-function Exercise({ source, identity, kind, busy, setBusy }) {
-  const [review, setReview] = useState(null)
-  const [state, setState] = useState('')
-  async function send(action) {
-    setBusy('exercise')
+function useBoard() {
+  const [board, show] = useState(null)
+  const [busy, working] = useState(false)
+  const [dialog, open] = useState(null)
+  const [advice, advise] = useState(null)
+  const [notice, tell] = useState(null)
+  const current = useRef(null)
+  const pending = useRef(null)
+  const timer = useRef(null)
+  const announce = (text, danger = false) => tell({ text, danger })
+  async function run(op, params = {}) {
+    if (pending.current) return
+    const requestId = new AbortController()
+    pending.current = requestId
+    working(true)
+    tell(null)
     try {
-      const result = await call(action, { source, kind, token: identity.token, previewId: review?.previewId })
-      setReview(result.previewId ? result : null)
-      setState(result.state || '')
-    } catch (err) {
-      setReview(null)
-      setState(err.message === 'changed' ? 'changed' : 'uncertain')
-    } finally {
-      setBusy('')
-    }
-  }
-  const verified = kind === 'calendar' ? '个人日程已核对' : source === 'wecom' ? '仅本人已完成，其他成员未变' : '本人任务已核对完成'
-  if (state === 'verified') return <span className="gtw-ok" role="status">演练通过 · {verified}</span>
-  if (state === 'changed') return <span role="alert">{reasons.changed}</span>
-  if (state === 'pending' || state === 'uncertain') return <span role="alert">演练结果待核对，请勿重复操作。</span>
-  if (!review) return <>
-    {state === 'cancelled' && <span role="status">已取消，未写入</span>}
-    <button disabled={!!busy} onClick={() => send('preview')}>{kind === 'calendar' ? '演练创建日程' : '演练完成待办'}</button>
-  </>
-  return <div className="gtw-review" role="group" aria-label="演练预览">
-    <strong>{review.title}</strong>
-    <p>{platforms[source].title} · {identity.name} {identity.person} · 仅模拟</p>
-    <p>{review.detail}</p>
-    <div className="gtw-row">
-      <button disabled={!!busy} onClick={() => send('cancel')}>取消</button>
-      <button disabled={!!busy} className="gtw-primary" onClick={() => send('confirm')}>确认演练</button>
-    </div>
-  </div>
-}
-
-function Checks({ source, lab }) {
-  const [identity, setIdentity] = useState(null)
-  const [results, setResults] = useState({})
-  const [busy, setBusy] = useState('')
-  const [error, setError] = useState('')
-  const request = useRef(null)
-  useEffect(() => () => request.current?.abort(), [])
-
-  async function check(kind) {
-    const controller = new AbortController()
-    request.current = controller
-    setBusy(kind)
-    setError('')
-    try {
-      if (kind === 'identify') {
-        setResults({})
-        setIdentity(null)
-        setIdentity(await call('identify', { source }, controller.signal))
-      } else {
-        const result = await call('probe', { source, token: identity.token, kind }, controller.signal)
-        setResults(previous => ({ ...previous, [kind]: result }))
+      const revision = current.current?.revision
+      const result = await request('board', { op, revision, ...params }, requestId.signal)
+      if (requestId.signal.aborted) return
+      const next = result.board
+      if (next) {
+        if (revision && revision !== next.revision && op !== 'accept') {
+          advise(null)
+          if (op === 'refresh' || op === 'demo') {
+            announce('看板已更新，请按最新安排重新分析。')
+            open(old => old?.type === 'settings' ? old : null)
+          }
+        }
+        current.current = next
+        show(next)
       }
-    } catch (err) {
-      setIdentity(null)
-      setResults({})
-      setError(reasons[err.message] || reasons.unavailable)
+      if (result.error) throw new Error(result.error)
+      if (result.preview) open({ type: 'review', preview: result.preview })
+      if (['submit', 'cancel', 'plan', 'advice'].includes(op)) open(null)
+      if (op === 'advice') {
+        advise(result.advice)
+        clearTimeout(timer.current)
+        timer.current = setTimeout(() => {
+          advise(null)
+          announce('建议已过期，请重新分析。')
+        }, 300000)
+      }
+      if (op === 'accept') {
+        advise(old => old && { ...old, suggestions: old.suggestions.filter(item => item.task !== result.accepted) })
+        announce('已保存个人计划。尚未写入原平台。')
+      }
+      if (op === 'plan') announce('个人计划已更新。')
+      if (op === 'cancel') announce('已取消，未写入。')
+      if (op === 'submit') {
+        const labels = { verified: '已回查原件，确认操作成功。', uncertain: '结果待核对。请刷新回查，避免重复提交。', failed: '提交失败，请查看写入记录。' }
+        announce(labels[result.outcome], result.outcome !== 'verified')
+      }
+      return result
+    } catch (error) {
+      if (requestId.signal.aborted) return
+      if (error.message === 'changed' || op === 'submit' || op === 'advice') {
+        advise(null)
+        open(null)
+      }
+      if (!messages[error.message] || op === 'refresh') {
+        show(null)
+        current.current = null
+        advise(null)
+        open(null)
+      }
+      announce(op === 'submit' && !messages[error.message] ? '提交回执缺失，请刷新并核对原件。' :
+        messages[error.message] || messages.unavailable, true)
     } finally {
-      setBusy('')
+      if (requestId === pending.current) {
+        pending.current = null
+        working(false)
+      }
     }
   }
-
-  return <>
-    <div className="gtw-identity">
-      {identity ? <div>
-        <strong>{identity.name || '本人'} {identity.person}</strong>
-        <span>组织 {identity.org || '未返回，请在原平台核对'} · {source === 'wecom' ? '机器人' : '应用'} {identity.authority}</span>
-      </div> : <span>试读前，请先确认本人和所在组织。</span>}
-      <button className={identity ? '' : 'gtw-primary'} disabled={!!busy} onClick={() => check('identify')}>
-        {busy === 'identify' ? '核对中…' : identity ? '重新核对' : '核对身份'}
-      </button>
-    </div>
-    {error && <p role="alert">{error}</p>}
-    {identity && <div className="gtw-checks" aria-live="polite">
-      {Object.entries(services).map(([kind, title]) => {
-        const result = results[kind]
-        const ok = ['readable', 'empty'].includes(result?.state)
-        const reading = busy === kind
-        return <div className="gtw-service" key={kind}>
-          <div className="gtw-row">
-            <strong>{title}</strong>
-            <span className={result && !reading ? ok ? 'gtw-ok' : 'gtw-issue' : ''}>
-              {reading ? '试读中…' : result ? reasons[result.state] : '未检查'}
-            </span>
-            {result && <time dateTime={result.checkedAt}>{new Date(result.checkedAt).toLocaleTimeString('zh-CN')}</time>}
-          </div>
-          <div className="gtw-row gtw-actions">
-            <button disabled={!!busy} onClick={() => check(kind)}>{result ? '再查' : '试读'}{title}</button>
-            {lab && ok && <Exercise key={result.checkedAt} {...{ source, identity, kind, busy, setBusy }}/>}
-          </div>
-        </div>
-      })}
-    </div>}
-    {identity && <p className="gtw-note">{lab ? '演练只操作模拟记录，重启后重置。' :
-      '只检查今日安排和待办样本是否可读，不显示或保存正文。'}</p>}
-  </>
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) run('refresh') }
+    run('refresh')
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+      clearTimeout(timer.current)
+      pending.current?.abort()
+      pending.current = null
+    }
+  }, [])
+  const change = next => { tell(null); open(next) }
+  return { board, busy, notice, run, dialog, open: change, advice, dismiss: () => advise(null) }
 }
 
-function Source({ source, phase, navigate, lab }) {
-  const { title, bundle } = platforms[source]
-  const missing = phase === 'missing'
-  return <section aria-label={title} className="gtw-source">
-    <header>
-      <span className={'gtw-symbol ' + source} aria-hidden="true">{source === 'feishu' ? '飞' : '企'}</span>
-      <h3>{title}</h3>
-      <span className={'gtw-status ' + phase}>{states[phase]}</span>
-      {!lab && <button onClick={() => navigate(missing ? null : bundle)}>{missing ? '打开插件管理' : '管理连接'}</button>}
+function Days({ board, offset, setDay }) {
+  return <nav className="gt-days" aria-label="日程日期">
+    {Array.from({ length: 8 }, (_, i) => {
+      const date = new Date(midnight(board.now, i))
+      return <button key={i} aria-pressed={offset === i} onClick={() => setDay(i)}>
+        <small>{i ? '周' + '日一二三四五六'[date.getDay()] : '今天'}</small>
+        <strong>{date.getMonth() + 1}/{date.getDate()}</strong>
+      </button>
+    })}
+  </nav>
+}
+
+function Content({ api, navigate }) {
+  const { board, busy, notice, run, dialog, open, advice, dismiss } = api
+  const [source, filter] = useState('')
+  const [group, setGroup] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [focus, highlight] = useState([])
+  const grid = useRef(null)
+  const enabled = providers.filter(key => board.sources[key].enabled)
+  const active = enabled.includes(source) ? source : ''
+  const day = midnight(board.now, offset)
+  const view = timeline(board.events, day, board.hours)
+  const today = offset ? timeline(board.events, board.now, board.hours) : view
+  const impacted = board.events.filter(item => item.local && (item.late ||
+    board.events.some(other => other.busy !== false && other.key !== item.key && overlaps(item, other)))).map(e => e.key)
+  function setDay(value) { highlight([]); setOffset(value) }
+  function locate(event) {
+    setOffset(0)
+    filter('')
+    highlight(event.a ? [event.a, event.b] : [event.key])
+    requestAnimationFrame(() => grid.current?.querySelector('.gt-focus')?.scrollIntoView({ block: 'nearest' }))
+  }
+  function filterGroup(key) {
+    filter('')
+    setGroup(key)
+    requestAnimationFrame(() => grid.current?.querySelector('.gt-tasks')?.scrollIntoView({ block: 'start' }))
+  }
+  const edit = (task, suggested) => open({ type: 'plan', task: task.key, suggested })
+  const close = () => dialog?.type === 'review' ? run('cancel', { id: dialog.preview.id }) : open(null)
+  const alert = notice && <Notice danger={notice.danger}>{notice.text}</Notice>
+  const titles = {
+    plan: '个人安排', settings: '来源与工作时间', analysis: '帮我排今天',
+    review: dialog?.preview?.kind === 'calendar' ? '核对个人日程' : '核对本人待办',
+  }
+  const task = board.tasks.find(item => item.key === dialog?.task)
+  return <>
+    <header className="gt-row gt-between gt-top">
+      <div className="gt-row">
+        <span className="gt-logo"><Icon size={22}/></span>
+        <h1>Get To Work</h1>
+        {board.lab && <span className="gt-lab">隔离演练</span>}
+      </div>
+      <div className="gt-row">
+        <button disabled={busy} onClick={() => open({ type: 'settings' })}><Icon name="adjust"/>来源与设置</button>
+        <button disabled={busy} onClick={() => run('refresh')}><Icon name="refresh"/>{busy ? '更新中…' : '刷新'}</button>
+        {enabled.length > 0 && <button className="gt-primary" disabled={busy || !board.calendarReady}
+          onClick={() => open({ type: 'analysis' })}><Icon name="sparkle"/>{advice ? '重新分析' : '帮我排今天'}</button>}
+      </div>
     </header>
-    {phase === 'connected' ? <Checks source={source} lab={lab}/> :
-      <p>{missing ? <>在 DSH 插件管理中安装「{title}」并完成授权。<br/><code>{bundle}</code></> :
-        phase === 'checking' ? '正在检查连接…' : '请在 DSH 插件页核对账号授权，然后刷新连接状态。'}</p>}
-  </section>
+    <div className="gt-row gt-status">
+      <span>{zone()} · {clock(board.now)} {board.lab ? '模拟时间，所有操作仅使用虚构数据' : '已核对'}</span>
+      {enabled.map(key => <button key={key} className="gt-plain" onClick={() => open({ type: 'settings' })}>
+        <span className={'gt-dot ' + (Object.values(board.sources[key].access).every(s => s === 'ok') ? '' : 'gt-fault')}/>
+        {platforms[key].title}</button>)}
+    </div>
+    {!dialog && alert}
+    {enabled.length === 0 ? <Connections {...{ board, run, navigate }}/> : <>
+      {enabled.map(key => Object.entries(board.sources[key].access).map(([kind, status]) => status !== 'ok' &&
+        <Notice key={key + kind} danger>{platforms[key].title}{kind === 'calendar' ? '日程' : '待办'} · {messages[status]}
+          <button className="gt-link" onClick={() => open({ type: 'settings' })}>处理权限</button></Notice>))}
+      <Summary {...{ board, today, locate, filterGroup }}/>
+      {advice && <Advice key={advice.id} {...{ advice, board, run, edit, dismiss, locate }}/>}
+      <div className="gt-row gt-between gt-nav">
+        <h2>{offset ? '未来七天' : '今天'} <small>{new Date(day).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}</small></h2>
+        <div className="gt-filters">{['', ...enabled].map(key => <button key={key} aria-pressed={active === key}
+          onClick={() => { filter(key); highlight([]) }}>{key ? platforms[key].title : '全部来源'}</button>)}</div>
+      </div>
+      <Days {...{ board, offset, setDay }}/>
+      {active && <small>仅筛选事项显示。顶部摘要、冲突和空档仍按全部启用来源计算。</small>}
+      <div className="gt-grid" ref={grid}>
+        <Agenda {...{ board, view, edit, focus }} source={active}/>
+        <Tasks {...{ board, edit, run, group, setGroup, impacted }} source={active}/>
+      </div>
+      <History board={board}/>
+    </>}
+    {dialog && <Modal title={titles[dialog.type]} close={close} busy={busy} wide={dialog.type === 'settings'}>
+      {alert}
+      <fieldset className="gt-form" disabled={busy}>
+        {dialog.type === 'settings' && <Connections {...{ board, run, navigate }}/>}
+        {dialog.type === 'analysis' && <AnalysisScope {...{ board, run }}/>}
+        {dialog.type === 'plan' && task && <Plan {...{ board, task, day, run }} suggested={dialog.suggested}/>}
+        {dialog.type === 'review' && <Review {...{ board, run }} preview={dialog.preview} cancel={close}/>}
+      </fieldset>
+      {busy && <p role="status">正在核对，请稍候…</p>}
+    </Modal>}
+  </>
 }
 
 function Board({ navigate }) {
-  const [snapshot, setSnapshot] = useState(null)
-  const [version, refresh] = useState(0)
-  useEffect(() => {
-    const controller = new AbortController()
-    setSnapshot(null)
-    call('status', {}, controller.signal).then(value => {
-      if (!controller.signal.aborted) setSnapshot(value)
-    }).catch(() => {
-      if (!controller.signal.aborted) setSnapshot({ error: true })
-    })
-    return () => controller.abort()
-  }, [version])
-
+  const api = useBoard()
   return <div className="gtw-board">
     <style>{styles}</style>
-    <div className="gtw-content">
-      <header className="gtw-title">
-        <span className="gtw-logo"><Mark size={25}/></span>
+    <div className="gt-content">
+      {api.board ? <Content {...{ api, navigate }}/> : <>
         <h1>Get To Work</h1>
-        {snapshot?.lab && <span className="gtw-badge">隔离演练</span>}
-      </header>
-      <header className="gtw-tools">
-        <h2>应用连接</h2>
-        <button onClick={() => refresh(n => n + 1)} disabled={!snapshot}>{snapshot ? '刷新状态' : '检查中…'}</button>
-      </header>
-      <p>{snapshot?.lab ? '当前为隔离演练，所有账号和事项均为虚构数据。操作不会发送到企业微信或飞书。' :
-        '选择工作来源，分别检查日程与待办权限。只连接一个平台也可以使用。'}</p>
-      {snapshot?.error && <p role="alert">暂时无法获取连接状态，请重试。</p>}
-      {providers.map(source => <Source key={source + version} source={source}
-        phase={snapshot ? snapshot.states?.[source] || 'unknown' : 'checking'} lab={snapshot?.lab} navigate={navigate}/>)}
+        {api.busy ? <p role="status">正在读取日程和待办…</p> : <>
+          <Notice danger>{api.notice?.text}</Notice>
+          <button onClick={() => api.run('refresh')}>重新读取</button>
+        </>}
+      </>}
     </div>
   </div>
 }
@@ -205,5 +227,5 @@ export function apply(ctx) {
   ))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist', id: 'get-to-work', order: 20, label: () => 'Get To Work',
-  }, Mark))
+  }, () => <Icon size={20}/>))
 }
