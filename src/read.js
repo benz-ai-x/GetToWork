@@ -84,8 +84,9 @@ export async function readIdentity(source, run, signal) {
       throw new CheckError('identity')
     }
     const scopes = user.scopes ?? user.scope
-    const granted = Array.isArray(scopes) ? scopes : typeof scopes === 'string' ? scopes.split(/[ ,]+/) : []
-    const grants = granted.length ? {
+    const granted = Array.isArray(scopes) ? scopes : typeof scopes === 'string' ? scopes.split(/[ ,]+/) : null
+    const grants = granted ? {
+      scopes: [...new Set(granted.filter(scope => typeof scope === 'string' && scope))].sort(),
       tasks: granted.includes('task:task:write'),
       calendar: granted.some(scope => ['calendar:calendar', 'calendar:calendar.event:create'].includes(scope)),
     } : undefined

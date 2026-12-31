@@ -239,6 +239,7 @@ test('unknown calendar outcome survives a process restart and blocks repeat crea
   await c.call('refresh')
   assert.equal(c.board.jobs[0].status, 'uncertain')
   assert.equal((await c.call('preview', target)).error, 'pending')
+  assert.equal((await c.call('preview', { task, kind: 'tasks' })).error, 'pending')
   assert.equal(c.lab.demo.writes.length, 0)
 })
 
@@ -348,6 +349,9 @@ test('missing read-back keeps one operation uncertain without blocking other rec
   }
   assert.equal((await c.call('submit', { id: preview.id })).outcome, 'uncertain')
   assert.ok((await c.call('refresh')).board)
+  const { advice } = await c.call('advice', { selection: ['feishu'] })
+  assert.ok(advice.suggestions.length)
+  assert.ok(!advice.suggestions.some(item => item.task === c.task('quote').key))
   assert.ok((await c.call('preview', { task: c.task('w-file').key, kind: 'tasks' })).preview)
   assert.equal(c.board.jobs[0].status, 'uncertain')
 })
@@ -477,4 +481,45 @@ test('a live suggestion leaves time for confirmation across the minute boundary'
   })
   assert.equal(suggestions[0].start, at(c.board.now, 9, 3))
   assert.ok(suggestions[0].start > board.now + 2000)
+})
+
+test('a shortened deadline marks an already linked event late without moving it', async t => {
+  const c = example(t)
+  await c.call('refresh')
+  const task = c.task('quote').key
+  await c.call('plan', { mode: 'schedule', task, start: c.board.now, minutes: 30 })
+  const { preview } = await c.call('preview', { task, kind: 'calendar' })
+  await c.call('submit', { id: preview.id })
+  c.lab.demo.tasks.feishu[0].due.timestamp = String(at(c.board.now, 9, 15))
+  await c.call('refresh')
+  const linked = c.board.events.find(item => item.task === task)
+  assert.equal(linked.late, true)
+  assert.equal(linked.start, c.board.now)
+  assert.equal(c.lab.demo.writes.length, 1)
+})
+
+test('explicitly empty permissions invalidate previews even after both services have verified receipts', async t => {
+  const c = example(t)
+  const run = c.lab.runner
+  let scopes = ['calendar:calendar', 'task:task:write']
+  c.lab.runner = source => async args => {
+    const response = await run(source)(args)
+    if (args[0] === 'auth') response.identities.user.scopes = scopes
+    return response
+  }
+  await c.call('refresh')
+  const task = c.task('quote').key
+  await c.call('plan', { mode: 'schedule', task, start: c.board.now, minutes: 30 })
+  for (const kind of ['calendar', 'tasks']) {
+    const { preview } = await c.call('preview', { task, kind })
+    assert.equal((await c.call('submit', { id: preview.id })).outcome, 'verified')
+  }
+  assert.deepEqual(c.board.sources.feishu.write, { calendar: 'verified', tasks: 'verified' })
+  const next = { task: c.task('brief').key, kind: 'tasks' }
+  const { preview } = await c.call('preview', next)
+  scopes = []
+  assert.equal((await c.call('submit', { id: preview.id })).error, 'changed')
+  assert.deepEqual(c.board.sources.feishu.write, { calendar: 'denied', tasks: 'denied' })
+  assert.equal((await c.call('preview', next)).error, 'denied')
+  assert.equal(c.lab.demo.writes.length, 2)
 })

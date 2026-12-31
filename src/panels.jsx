@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
+import { canWrite, pendingFor } from './policy.js'
 import { platforms } from './platforms.js'
 import { byStart, clock, dayKey, dueGroup, minute, timeRange } from './time.js'
-import { dateText, dueText, Icon, messages, Notice, Origin, Tag, canWrite, writeStatus } from './ui.jsx'
+import { dateText, dueText, Icon, messages, Notice, Origin, Tag, writeStatus } from './ui.jsx'
 
 export const groups = { overdue: '已逾期', today: '今天到期', later: '以后到期', none: '无截止日期' }
 
@@ -104,7 +105,9 @@ export function Agenda({ view, board, source, edit, focus }) {
           })}
         </div>
       </summary>
-      {item.reserved ? <small>恢复读取后可核对待办。</small> : item.local && target ? <button onClick={() => edit(target)}>调整个人计划</button> : <Origin revision={board.revision} item={item}/>}
+      {item.reserved ? <small>恢复读取后可核对待办。</small> : item.local && target ?
+        <button disabled={pendingFor(board, target.key)} onClick={() => edit(target)}>调整个人计划</button> :
+        <Origin revision={board.revision} item={item}/>}
     </details>
   }
   return <section className="gt-panel gt-agenda" aria-label="时间轴">
@@ -135,7 +138,7 @@ export function Tasks({ board, source, group, setGroup, edit, run, impacted }) {
           const plan = task.plan
           const preview = kind => run('preview', { kind, task: task.key })
           const write = board.sources[task.source].write
-          const pending = board.jobs.some(job => job.task === task.key && job.status === 'uncertain')
+          const pending = pendingFor(board, task.key)
           return <article key={task.key} className="gt-task" aria-label={task.title}>
             <div className="gt-line">
               <button className="gt-tick" disabled={!task.writable || pending || !canWrite(write.tasks)} onClick={() => preview('tasks')}

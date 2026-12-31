@@ -80,7 +80,10 @@ export function present(frame, lab) {
     const job = state.jobs['calendar:' + task.key]
     const linked = job?.status === 'verified'
     const event = linked && events.find(item => item.task === task.key)
-    if (event && plan) Object.assign(plan, { start: event.start, end: event.end })
+    if (event) {
+      if (plan) Object.assign(plan, { start: event.start, end: event.end })
+      event.late = !!task.due && event.end > task.due
+    }
     if (plan?.start && !linked) {
       events.push({
         key: task.key, title: task.title, source: task.source, local: true, locked: plan.locked,
@@ -94,7 +97,9 @@ export function present(frame, lab) {
       key, kind: job.kind, source: job.source, target: job.target, status: job.status,
       error: job.error, moved: job.moved, missing: job.missing, eventId: job.eventId, task: job.task, start: job.start, end: job.end,
     }))
-  const scope = providers.map(p => [sources[p].phase, sources[p].access, sources[p].write, sources[p].calendars])
+  const scope = providers.map(p => [
+    sources[p].phase, sources[p].access, sources[p].write, sources[p].calendars, frame.sessions[p]?.who.grants,
+  ])
   const revision = digest(zone(), dayKey(now), state.pins, state.hours, scope, tasks, frame.tasks.map(t => t.version), events, jobs)
   return {
     now, timezone: zone(), revision, hours: state.hours, calendarReady, tasksReady, sources, tasks, events, jobs,

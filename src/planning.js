@@ -1,3 +1,4 @@
+import { pendingFor } from './policy.js'
 import { CheckError } from './read.js'
 import { collides, findSlot, midnight, minute, timeline } from './time.js'
 
@@ -10,7 +11,7 @@ export function requireTask(board, key) {
 export function planTask(state, board, input) {
   const task = requireTask(board, input.task)
   const old = task.plan || {}
-  if (task.linked || board.jobs.some(job => job.task === task.key && job.status === 'uncertain')) {
+  if (task.linked || pendingFor(board, task.key)) {
     throw new CheckError('pending')
   }
   if (input.mode === 'unlock' && old.locked) {
@@ -62,7 +63,7 @@ export function candidates(board, selection) {
   const start = planningStart(board)
   const gaps = timeline(board.events, board.now, board.hours).gaps
   for (const task of board.tasks) {
-    if (!selection.includes(task.source)) continue
+    if (!selection.includes(task.source) || pendingFor(board, task.key)) continue
     const minutes = task.plan?.minutes
     const limit = task.due || Infinity
     const reserved = board.events.find(event => event.key === task.key || event.task === task.key)

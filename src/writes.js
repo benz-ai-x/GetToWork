@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createEvent, finishTask, getEvent, getTask } from './connectors.js'
 import { CheckError } from './read.js'
+import { canWrite, pendingFor } from './policy.js'
 import { requireTask } from './planning.js'
 import { receipt } from './records.js'
 import { collides, midnight } from './time.js'
@@ -15,9 +16,9 @@ export function review(frame, board, taskKey, kind) {
   const session = frame.sessions[source]
   const key = kind + ':' + task.key
   const previous = frame.state.jobs[key]
-  if (previous && ['verified', 'uncertain'].includes(previous.status)) throw new CheckError('pending')
+  if (pendingFor(board, task.key) || previous?.status === 'verified') throw new CheckError('pending')
   const permission = board.sources[source].write[kind]
-  if (blocked.has(permission)) throw new CheckError(permission)
+  if (!canWrite(permission)) throw new CheckError(permission || 'unavailable')
   if (kind === 'tasks' && !task.writable) throw new CheckError('unsafe')
   if (kind === 'calendar') {
     if (!plan?.start || plan.start < board.now || board.sources[source].access.calendar !== 'ok') {

@@ -6,7 +6,6 @@ export const writeStatus = {
   verified: '写入已核对', granted: '已获写授权', unknown: '写权限待核实', denied: '缺少写权限',
   restricted: '企业未开放写入', expired: '写授权过期', unavailable: '暂停写入',
 }
-export const canWrite = value => ['unknown', 'granted', 'verified'].includes(value)
 
 export const messages = {
   organization: '平台未返回组织，请先在原客户端核对并确认所属组织。',
