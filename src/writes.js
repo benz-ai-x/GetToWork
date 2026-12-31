@@ -111,11 +111,13 @@ async function reconcileCalendar(frame, session, job) {
   if (matches.length > 1) return
   let event = matches[0]
   if (!event && job.eventId) {
-    if (job.status === 'verified' && job.end <= midnight(frame.now)) return
+    const past = (job.lastEnd ?? job.end) <= midnight(frame.now)
+    if (job.status === 'verified' && past && !frame.tasks.some(task => task.key === job.task)) return
     event = await checkedRead(frame, session, () => getEvent(session, job.eventId, job.calendarId))
     if (event === null) {
       // Explicit cancellation is distinct from a missing or inaccessible ID.
       job.status = 'cancelled'
+      job.missing = job.moved = false
       const plan = frame.state.plans[job.task]
       if (plan) frame.state.plans[job.task] = { minutes: plan.minutes, priority: plan.priority }
       return
@@ -127,6 +129,8 @@ async function reconcileCalendar(frame, session, job) {
     return
   }
   job.eventId = event.id
+  job.lastStart = event.start
+  job.lastEnd = event.end
   job.moved = event.start !== job.start || event.end !== job.end
   job.missing = false
   if (job.status === 'uncertain') recordPermission(frame, job, 'verified')
@@ -148,6 +152,23 @@ async function reconcileTask(frame, session, job) {
   frame.tasks = frame.tasks.filter(item => item.key !== job.task)
 }
 
+function reserveMissingEvent(frame, job) {
+  const start = job.lastStart ?? job.start
+  const end = job.lastEnd ?? job.end
+  if (end <= midnight(frame.now) || start >= horizon(frame.now)) return
+  if (frame.sessions[job.source]?.account !== job.account) return
+  // A historical receipt cannot prove the current calendar is complete.
+  // Never turn a missing detail into free time, even if tasks are down too.
+  frame.calendarReady = false
+  const access = frame.sources[job.source].access
+  if (access.calendar === 'ok') access.calendar = 'incomplete'
+  frame.events.push({
+    key: job.key, source: job.source, task: job.task, start, end,
+    title: '已保留的个人日程 · 原件待核实', local: true, reserved: true,
+    locked: !!frame.state.plans[job.task]?.locked,
+  })
+}
+
 export async function reconcile(frame) {
   for (const job of Object.values(frame.state.jobs)) {
     const session = frame.sessions[job.source]
@@ -155,6 +176,11 @@ export async function reconcile(frame) {
     if (!['uncertain', 'verified'].includes(job.status)) continue
     if (job.kind === 'tasks') await reconcileTask(frame, session, job)
     else await reconcileCalendar(frame, session, job)
+  }
+  for (const job of Object.values(frame.state.jobs)) {
+    if (job.kind !== 'calendar' || job.status !== 'verified') continue
+    if (job.missing || frame.sources[job.source].access.calendar !== 'ok' &&
+        !frame.events.some(event => event.task === job.task)) reserveMissingEvent(frame, job)
   }
   // Only a complete view of the same user's open items can release a slot.
   const open = new Set(frame.tasks.map(task => task.key))

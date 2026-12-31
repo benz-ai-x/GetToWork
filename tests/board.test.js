@@ -7,7 +7,7 @@ import { createRoute } from '../src/host.js'
 import { stateStore } from '../src/state.js'
 import { createLab } from '../src/lab.js'
 import { advise, generate } from '../src/advice.js'
-import { at, minute, wall } from '../src/time.js'
+import { at, midnight, minute, wall } from '../src/time.js'
 
 function example(t) {
   const profile = mkdtempDisposableSync(join(tmpdir(), 'gtw-board-'))
@@ -522,4 +522,55 @@ test('explicitly empty permissions invalidate previews even after both services 
   assert.deepEqual(c.board.sources.feishu.write, { calendar: 'denied', tasks: 'denied' })
   assert.equal((await c.call('preview', next)).error, 'denied')
   assert.equal(c.lab.demo.writes.length, 2)
+})
+
+for (const [source, id] of [['wecom', 'w-plan'], ['feishu', 'quote']]) {
+  test(source + ' reserves a verified event on a silent omission and pauses suggestions until recovery', async t => {
+    const c = example(t)
+    await c.call('refresh')
+    const task = c.task(id).key
+    await c.call('plan', { task, mode: 'schedule', start: c.board.now, minutes: 30, locked: true })
+    const { preview } = await c.call('preview', { task, kind: 'calendar' })
+    await c.call('submit', { id: preview.id })
+    const row = c.lab.demo.events[source].pop()
+    const run = c.lab.runner
+    c.lab.runner = key => args => {
+      if (key === 'wecom' && source === 'wecom' && (args[0] === 'todo' || args[2] === 'get')) throw new Error('missing')
+      return run(key)(args)
+    }
+    await c.call('refresh')
+    assert.equal(c.board.calendarReady, false)
+    assert.ok(c.board.events.find(event => event.task === task && event.locked && event.reserved))
+    assert.equal((await c.call('advice', { selection: ['feishu', 'wecom'] })).error, 'incomplete')
+    const other = c.task(source === 'wecom' ? 'quote' : 'w-plan')
+    assert.equal((await c.call('plan', { task: other.key, mode: 'schedule', start: c.board.now,
+      minutes: 30, acceptMissing: true })).error, 'conflict')
+    c.lab.runner = run
+    c.lab.demo.events[source].push(row)
+    await c.call('refresh')
+    assert.ok(c.board.calendarReady)
+    assert.equal(c.board.events.filter(event => event.task === task).length, 1)
+    assert.equal(c.board.jobs[0].missing, false)
+  })
+}
+
+test('a cancellation after moving an event across midnight detaches it on the new day', async t => {
+  const c = example(t)
+  await c.call('refresh')
+  const task = c.task('quote').key
+  await c.call('plan', { task, mode: 'schedule', start: c.board.now, minutes: 30 })
+  const { preview } = await c.call('preview', { task, kind: 'calendar' })
+  await c.call('submit', { id: preview.id })
+  const nextDay = midnight(c.board.now, 1)
+  const event = c.lab.demo.events.feishu.at(-1)
+  event.start_time.timestamp = at(nextDay, 11) / 1000
+  event.end_time.timestamp = at(nextDay, 11, 30) / 1000
+  await c.call('refresh')
+  assert.equal(c.task('quote').plan.start, at(nextDay, 11))
+  c.lab.demo.now = at(nextDay, 9)
+  event.status = 'cancelled'
+  await c.call('refresh')
+  assert.equal(c.task('quote').linked, false)
+  assert.equal(c.board.jobs[0].status, 'cancelled')
+  assert.equal((await c.call('plan', { task, mode: 'remove' })).error, undefined)
 })

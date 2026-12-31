@@ -80,8 +80,8 @@ export function present(frame, lab) {
     const job = state.jobs['calendar:' + task.key]
     const linked = job?.status === 'verified'
     const event = linked && events.find(item => item.task === task.key)
+    if (plan && linked && job.lastStart) Object.assign(plan, { start: job.lastStart, end: job.lastEnd })
     if (event) {
-      if (plan) Object.assign(plan, { start: event.start, end: event.end })
       event.late = !!task.due && event.end > task.due
     }
     if (plan?.start && !linked) {

@@ -96,7 +96,7 @@ export function Agenda({ view, board, source, edit, focus }) {
           <div className="gt-row"><Tag source={item.source} local={item.local}/>
             {item.location && <small>{item.location}</small>}
             {item.busy === false && <small>不占时</small>}
-            {item.task && <small>已关联</small>}
+            {item.task && !item.reserved && <small>已关联</small>}
             {item.late && <small className="gt-red">晚于截止</small>}
           </div>
           {clashes.map(pair => {
@@ -105,7 +105,7 @@ export function Agenda({ view, board, source, edit, focus }) {
           })}
         </div>
       </summary>
-      {item.reserved ? <small>恢复读取后可核对待办。</small> : item.local && target ?
+      {item.reserved ? <small>恢复读取后可核对原件。</small> : item.local && target ?
         <button disabled={pendingFor(board, target.key)} onClick={() => edit(target)}>调整个人计划</button> :
         <Origin revision={board.revision} item={item}/>}
     </details>
