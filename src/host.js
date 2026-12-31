@@ -45,13 +45,15 @@ export function createRoute(ctx, lifetime, lab) {
     return (args, signal) => runJson(ctx.subprocess, bin, args, signal)
   }
   const example = lab?.demo
+  const desktopLab = !!example && process.env.GTW_DESKTOP_LAB === '1'
+  const useMock = !!example && process.env.GTW_MOCK_MODEL === '1'
   const board = workspace({
-    ctx, snapshot, checks, lifetime, lab: example,
+    ctx, snapshot, checks, lifetime, lab: example, useMock,
     now: () => example?.now ?? Date.now(),
     runner: runFor,
     store: stateStore(ctx.get?.('profileContext'), !!lab),
     ask: (route, data, signal) => {
-      if (lab) throw new CheckError('model')
+      if (lab && (!useMock || route.provider !== 'mock' || route.model !== 'mock')) throw new CheckError('model')
       return generate(ctx, route, data, signal)
     },
   })
@@ -64,7 +66,12 @@ export function createRoute(ctx, lifetime, lab) {
     const signal = AbortSignal.any([request.signal, lifetime])
     const { source, action, token, kind } = input ?? {}
     try {
-      if (action === 'board') return respond(await board(input, signal))
+      if (action === 'startup') return respond({ demo: desktopLab })
+      if (action === 'board') {
+        const result = await board(input, signal)
+        if (desktopLab && result.board?.lab && input.op === 'refresh') console.info('Get To Work desktop board ready')
+        return respond(result)
+      }
       if (action === 'status') {
         const states = await snapshot(signal)
         for (const key of providers) if (states[key] !== 'connected') checks.reset(key)

@@ -24,8 +24,8 @@ function address(child) {
   })
 }
 
-async function openBoard(t, lab) {
-  const child = startDsh({ lab, root: process.env.GTW_PACKED_ROOT })
+async function openBoard(t, lab, mock) {
+  const child = startDsh({ lab, root: process.env.GTW_PACKED_ROOT, mock })
   t.after(() => child.kill('SIGTERM'))
   const url = await address(child)
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
@@ -38,8 +38,10 @@ async function openBoard(t, lab) {
   try {
     // A new profile asks for the preview notice and a model. No key is needed.
     await page.getByRole('button', { name: '继续', exact: true }).click()
-    await page.getByRole('button', { name: '添加 API Key', exact: true }).click()
-    await page.getByRole('button', { name: '稍后配置', exact: true }).click()
+    if (!mock) {
+      await page.getByRole('button', { name: '添加 API Key', exact: true }).click()
+      await page.getByRole('button', { name: '稍后配置', exact: true }).click()
+    }
     await page.getByText('Get To Work', { exact: true }).first().click()
     await page.getByRole('heading', { name: 'Get To Work' }).waitFor()
   } catch (error) {
@@ -66,6 +68,16 @@ const taskRow = (page, name) => page.getByRole('article', { name, exact: true })
 const shot = async (page, name) => {
   if (process.env.GTW_SHOTS) await page.screenshot({ path: process.env.GTW_SHOTS + '/' + name + '.png' })
 }
+
+test('uses the DSH registry and a keyless mock model to rank real plugin inputs',
+  { skip: !process.env.DSH_MOCK_DIR }, async t => {
+    const page = await openBoard(t, true, process.env.DSH_MOCK_DIR)
+    const board = page.locator('.gtw-board')
+    await button(board, '帮我排今天').click()
+    await button(page.getByRole('dialog'), '开始分析').click()
+    await board.getByText(/宿主模拟模型已核对截止时间/).waitFor()
+    assert.equal(await board.locator('.gt-suggestion').count(), 1)
+  })
 
 test('shows both sides of a clash, rejects a split gap and retains manual planning when data or AI fails', async t => {
   const page = await openBoard(t, true)

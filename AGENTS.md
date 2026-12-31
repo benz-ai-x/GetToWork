@@ -1,10 +1,10 @@
 # Repository Guidelines
 
-Get To Work is a DSH Web plugin for personal schedules and tasks across WeCom and Feishu. See `docs/` for the approved product scope and release plan.
+Get To Work is a DSH Desktop and Web plugin for personal schedules and tasks across WeCom and Feishu. See `docs/` for the approved scope, release plan and validation checklist.
 
 ## Project Structure
 
-`src/host.js` registers the DSH owner route. The React entry in `src/client.jsx` contributes the sidebar and main panel. `cordis.patch.yml` adds the plugin to a profile. Keep build and development scripts in `scripts/`, automated checks in `tests/`, and generated bundles in the ignored `lib/` directory.
+`src/host.js` registers the DSH owner route. `src/workspace.js` coordinates sync, planning, advice and confirmed writes. The React entry in `src/client.jsx` contributes the sidebar and main panel. `cordis.patch.yml` adds the plugin to a profile. Keep scripts in `scripts/`, checks in `tests/`, synthetic examples in `src/demo.js`, screenshots in `docs/assets/` and generated bundles in the ignored `lib/` directory.
 
 ## Build, Test, and Development
 
@@ -13,8 +13,9 @@ Use Node.js `^24.22.3 || >=26.13.1` with npm. Point `DSH_CLI` at DSH `0.4.0-rc.2
 - `npm ci` installs locked development dependencies.
 - `npm run build` bundles the client with esbuild. DSH supplies React.
 - `npm run dev` starts a DSH Web profile with synthetic data. Append `-- --empty` to check the unconfigured state.
+- `npm run dev:desktop` starts an isolated macOS Desktop instance.
 - `npm test` builds and runs Node test cases.
-- `npm run test:dsh` runs Playwright against a temporary DSH instance.
+- `npm run test:dsh` runs Playwright against a temporary DSH instance. Set `DSH_MOCK_DIR` for the keyless DSH model test.
 - `npm pack` builds a local installable archive.
 
 ## Coding Style and Naming

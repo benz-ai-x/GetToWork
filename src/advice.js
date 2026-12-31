@@ -67,7 +67,8 @@ export async function advise(board, selection, runtime, signal) {
   const payload = { date: dayKey(board.now), now: clock(board.now), timezone: zone(), items }
   let ranked
   try {
-    ranked = validate(runtime.lab && !runtime.lab.flags.offline ? simulate(items)
+    if (runtime.lab?.flags.offline) throw new CheckError('model')
+    ranked = validate(runtime.lab && !runtime.useMock ? simulate(items)
       : await runtime.ask(payload, signal), items.length)
   } catch {
     throw new CheckError('model')

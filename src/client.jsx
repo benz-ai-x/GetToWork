@@ -222,9 +222,16 @@ export function apply(ctx) {
     else if (plugins?.openList) plugins.openList()
     else ctx.layout.selectPanel('plugins')
   }
-  ctx.slots.inject('main', () => ctx.slots.register(
-    { name: 'main', key: 'get-to-work' }, () => <Board navigate={navigate}/>,
-  ))
+  ctx.slots.inject('main', () => {
+    const dispose = ctx.slots.register({ name: 'main', key: 'get-to-work' }, () => <Board navigate={navigate}/>)
+    const controller = new AbortController()
+    if (location.protocol === 'dsh-app:') {
+      request('startup', {}, controller.signal).then(({ demo }) => {
+        if (demo && !controller.signal.aborted) ctx.layout.selectPanel('get-to-work')
+      }).catch(() => {})
+    }
+    return () => { controller.abort(); dispose() }
+  })
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist', id: 'get-to-work', order: 20, label: () => 'Get To Work',
   }, () => <Icon size={20}/>))

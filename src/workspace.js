@@ -80,7 +80,7 @@ export function workspace(runtime) {
         planTask(state, board, input)
         break
       case 'advice': {
-        const route = modelRoute(runtime.ctx, runtime.lab)
+        const route = modelRoute(runtime.ctx, runtime.lab && !runtime.useMock)
         const result = await advise(board, input.selection, { ...runtime, ask: (payload, abort) =>
           runtime.ask(route, payload, abort) }, signal)
         const id = randomUUID()
