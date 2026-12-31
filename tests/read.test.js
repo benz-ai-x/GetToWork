@@ -129,6 +129,7 @@ test('a revoked calendar leaves tasks usable and can be checked again after reco
   assert.equal((await probe('calendar')).state, 'expired')
   assert.equal((await probe('tasks')).state, 'readable')
   revoked = false
+  lab.demo.events.wecom = []
   assert.equal((await probe('calendar')).state, 'empty')
 })
 

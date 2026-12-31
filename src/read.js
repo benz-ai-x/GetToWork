@@ -143,7 +143,7 @@ export function createChecks() {
       active.delete(source)
       const who = await readIdentity(source, run, signal)
       const token = randomUUID()
-      active.set(source, { token, signature: signature(who), expires: Date.now() + 300000, readable: new Set() })
+      active.set(source, { token, signature: signature(who), expires: Date.now() + 300000 })
       return {
         token, name: who.name, person: tail(who.person), authority: tail(who.authority),
         org: who.org ? tail(who.org) : null,
@@ -152,19 +152,17 @@ export function createChecks() {
     async verify(source, token, run, signal) {
       validate(source, token)
       try {
-        validate(source, token, await readIdentity(source, run, signal))
+        const who = await readIdentity(source, run, signal)
+        validate(source, token, who)
+        return who
       } catch (error) {
         if (active.get(source)?.token === token) active.delete(source)
         throw error
       }
     },
-    requireRead(source, token, kind) {
-      if (!validate(source, token).readable.has(kind)) throw new CheckError('changed')
-    },
     async probe(source, token, kind, run, signal) {
       if (!['calendar', 'tasks'].includes(kind)) throw new CheckError('invalid')
       await this.verify(source, token, run, signal)
-      validate(source, token).readable.delete(kind)
       let state
       try {
         state = reading(source, kind, await run(probeArgs(source, kind), signal))
@@ -172,8 +170,6 @@ export function createChecks() {
         state = error instanceof CheckError ? error.message : 'unavailable'
       }
       await this.verify(source, token, run, signal)
-      const record = validate(source, token)
-      if (state === 'empty' || state === 'readable') record.readable.add(kind)
       return { state, checkedAt: new Date().toISOString() }
     },
   }

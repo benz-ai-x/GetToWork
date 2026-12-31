@@ -3,7 +3,9 @@ import { join } from 'node:path'
 import { platforms, providers, endpoint } from './platforms.js'
 import { CheckError, createChecks, executable, runJson } from './read.js'
 import { createLab } from './lab.js'
-import { rehearsal } from './rehearsal.js'
+import { workspace } from './workspace.js'
+import { generate } from './advice.js'
+import { stateStore } from './state.js'
 
 export const name = 'get-to-work'
 export const inject = ['connection', 'subprocess']
@@ -36,8 +38,23 @@ export async function connections(ctx, signal) {
 
 export function createRoute(ctx, lifetime, lab) {
   const checks = createChecks()
-  const exercise = lab ? rehearsal(lab) : null
   const snapshot = signal => lab ? lab.states : connections(ctx, signal)
+  const runFor = source => {
+    if (lab) return lab.runner(source)
+    const bin = executable(ctx.get('profileContext'), source)
+    return (args, signal) => runJson(ctx.subprocess, bin, args, signal)
+  }
+  const example = lab?.demo
+  const board = workspace({
+    ctx, snapshot, checks, lifetime, lab: example,
+    now: () => example?.now ?? Date.now(),
+    runner: runFor,
+    store: stateStore(ctx.get?.('profileContext'), !!lab),
+    ask: (route, data, signal) => {
+      if (lab) throw new CheckError('model')
+      return generate(ctx, route, data, signal)
+    },
+  })
   return async request => {
     const respond = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
     if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') {
@@ -47,32 +64,21 @@ export function createRoute(ctx, lifetime, lab) {
     const signal = AbortSignal.any([request.signal, lifetime])
     const { source, action, token, kind } = input ?? {}
     try {
+      if (action === 'board') return respond(await board(input, signal))
       if (action === 'status') {
         const states = await snapshot(signal)
         for (const key of providers) if (states[key] !== 'connected') checks.reset(key)
         return respond({ states, lab: Boolean(lab) })
       }
-      const simulating = exercise && ['preview', 'confirm', 'cancel'].includes(action)
-      if (!providers.includes(source) || (!simulating && !['identify', 'probe'].includes(action))) {
+      if (!providers.includes(source) || !['identify', 'probe'].includes(action)) {
         return respond({ error: 'invalid' }, 400)
       }
       if ((await snapshot(signal))[source] !== 'connected') {
         checks.reset(source)
         return respond({ error: 'changed' }, 409)
       }
-      let run
-      if (lab) {
-        run = lab.runner(source)
-      } else {
-        const bin = executable(ctx.get('profileContext'), source)
-        run = (args, signal) => runJson(ctx.subprocess, bin, args, signal)
-      }
+      const run = runFor(source)
       if (action === 'identify') return respond(await checks.identify(source, run, signal))
-      if (simulating) {
-        await checks.verify(source, token, run, signal)
-        checks.requireRead(source, token, kind)
-        return respond(await exercise(input))
-      }
       return respond(await checks.probe(source, token, kind, run, signal))
     } catch (error) {
       if (error instanceof CheckError) return respond({ error: error.message }, 409)
