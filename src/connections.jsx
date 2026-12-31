@@ -62,7 +62,7 @@ function Account({ source, board, run, navigate }) {
       })}
       <small>{source === 'wecom' ? '日程和机器人可见的本人待办。授权过期请前往企微机器人授权管理续期。' :
         '本人负责的任务和选中日历。缺少权限请在飞书插件中补充授权。'}</small>
-      {info.enabled && !identity && <small>写权限未知时仅在确认提交后回查。若写入被拒，请补充授权后重新核对并确认账号。</small>}
+      {info.enabled && !identity && <small>上次核对只说明历史结果。每次提交都需确认并回查。若写入被拒，请补充授权后重新核对并确认账号。</small>}
       {identity && <button className="gt-primary" disabled={!!checking || (!identity.org && !orgConfirmed)}
         onClick={async () => {
           const result = await run('enable', { source, token: identity.token, orgConfirmed })

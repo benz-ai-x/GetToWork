@@ -88,6 +88,7 @@ export function Review({ preview, board, run, cancel }) {
       <dt>影响范围</dt><dd>{event ? '仅本人参加，不邀请其他人。按原日历的默认可见性展示。备注中的编号用于回查。' :
         shared ? '仅完成本人部分，保留其他参与人的进度。' : '完成本人负责的原待办，保留已写入的日程。'}</dd>
     </dl>
+    {preview.permission === 'verified' && <Notice>上次写入已核对，本次权限和结果仍以原平台为准。</Notice>}
     {preview.permission === 'unknown' && <Notice>平台未提供写权限信息。本次确认后将按原平台结果核对。</Notice>}
     {event && !board.calendarReady && <Notice danger>部分来源不可读，无法排除所有冲突。</Notice>}
     <p>两分钟内有效。确认后会重新核对账号和原件。</p>

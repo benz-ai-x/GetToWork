@@ -3,7 +3,7 @@ import { endpoint, platforms } from './platforms.js'
 import { clock, dayKey, zone } from './time.js'
 
 export const writeStatus = {
-  verified: '写入已核对', granted: '已获写授权', unknown: '写权限待核实', denied: '缺少写权限',
+  verified: '上次写入已核对', granted: '已获写授权', unknown: '写权限待核实', denied: '缺少写权限',
   restricted: '企业未开放写入', expired: '写授权过期', unavailable: '暂停写入',
 }
 

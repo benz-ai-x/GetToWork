@@ -168,6 +168,12 @@ test('adopts locally, cancels and confirms personal writes on both platforms, re
   }
   assert.equal(await board.locator('.gt-event.local').count(), 0)
   await board.getByText(/写入记录 · 4/).waitFor()
+  await button(board, '来源与设置').click()
+  for (const name of ['飞书', '企业微信']) {
+    const account = modal.getByRole('region', { name, exact: true })
+    await account.getByText(/日程.*上次写入已核对/).waitFor()
+    await account.getByText(/待办.*上次写入已核对/).waitFor()
+  }
 })
 
 test('keeps the host clock and an accepted plan across a meeting change, and separates write refusals', async t => {
