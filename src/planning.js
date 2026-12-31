@@ -1,5 +1,5 @@
 import { CheckError } from './read.js'
-import { findSlot, midnight, minute, overlaps, timeline } from './time.js'
+import { collides, findSlot, midnight, minute, timeline } from './time.js'
 
 export function requireTask(board, key) {
   const task = board.tasks.find(item => item.key === key)
@@ -14,7 +14,7 @@ export function planTask(state, board, input) {
     throw new CheckError('pending')
   }
   if (input.mode === 'unlock' && old.locked) {
-    state.plans[task.key] = { ...old, locked: false }
+    state.plans[task.key] = { ...state.plans[task.key], locked: false }
     return
   }
   if (old.locked) throw new CheckError('locked')
@@ -37,29 +37,53 @@ export function planTask(state, board, input) {
   }
   if (task.due && end > task.due && !input.acceptLate) throw new CheckError('late')
   if (!board.calendarReady && !input.acceptMissing) throw new CheckError('incomplete')
-  if (board.events.some(event => event.key !== task.key && event.busy !== false && overlaps(event, { start, end }))) {
+  if (collides(board.events, { start, end }, task.key)) {
     throw new CheckError('conflict')
   }
-  state.plans[task.key] = { ...next, start, end, locked: !!input.locked }
+  state.plans[task.key] = {
+    ...next, start, end, locked: !!input.locked, source: task.source, account: state.pins[task.source],
+  }
+}
+
+// Leave time to read a live suggestion. The isolated scenario uses a fixed clock.
+export const planningStart = board => board.lab ? board.now : board.now + 2 * minute
+
+function spaceBefore(gaps, start, limit) {
+  return gaps.map(gap => {
+    const from = Math.ceil(Math.max(gap.start, start) / minute) * minute
+    return { start: from, minutes: Math.floor((Math.min(gap.end, limit) - from) / minute) }
+  }).filter(space => space.minutes > 0)
 }
 
 export function candidates(board, selection) {
   if (!board.calendarReady) throw new CheckError('incomplete')
-  const tasks = board.tasks.filter(t => selection.includes(t.source) && !t.plan?.start && !t.linked)
   const options = []
   const issues = []
+  const start = planningStart(board)
   const gaps = timeline(board.events, board.now, board.hours).gaps
-  for (const task of tasks) {
+  for (const task of board.tasks) {
+    if (!selection.includes(task.source)) continue
     const minutes = task.plan?.minutes
     const limit = task.due || Infinity
-    const space = gaps.map(g => Math.max(0, Math.floor((Math.min(g.end, limit) - Math.max(g.start, board.now)) / minute)))
-    const maximum = Math.max(0, ...space)
+    const reserved = board.events.find(event => event.key === task.key || event.task === task.key)
+    if (reserved && reserved.end <= limit && reserved.end > board.now &&
+      !collides(board.events, reserved, reserved.key)) continue
+    if (task.linked && !reserved) continue
+    // Re-check an affected plan without counting its own slot against it.
+    const available = reserved ? timeline(board.events.filter(e => e.key !== reserved.key), board.now, board.hours).gaps : gaps
+    const space = spaceBefore(available, start, limit)
+    const maximum = Math.max(0, ...space.map(gap => gap.minutes))
     let problem
     if (!minutes) problem = 'duration'
     else if (limit < board.now) problem = 'late'
     else if (maximum < minutes) problem = 'short'
-    if (problem) issues.push({ task: task.key, problem, maximum, total: space.reduce((sum, n) => sum + n, 0) })
-    else options.push(task)
+    else if (reserved) problem = 'affected'
+    if (problem) {
+      issues.push({ task: task.key, problem, maximum, total: space.reduce((sum, gap) => sum + gap.minutes, 0) })
+    } else {
+      const first = space.find(gap => gap.minutes >= minutes)
+      options.push({ ...task, earliest: first.start, slack: first.minutes - minutes })
+    }
   }
   options.sort((a, b) => Number(!!b.plan.priority) - Number(!!a.plan.priority) ||
     (a.due ?? Infinity) - (b.due ?? Infinity))
@@ -71,7 +95,7 @@ export function allocate(board, options, ranked, issues) {
   const suggestions = []
   for (const entry of ranked) {
     const task = options[entry.index]
-    const slot = findSlot(busy, board.now, task.plan.minutes, task.due, board.hours)
+    const slot = findSlot(busy, planningStart(board), task.plan.minutes, task.due, board.hours)
     if (!slot) {
       issues.push({ task: task.key, problem: 'taken' })
       continue

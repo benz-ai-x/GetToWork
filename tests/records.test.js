@@ -81,3 +81,40 @@ test('paginates the assigned task list, preserves list locations, excludes finis
   assert.equal(broken.access.calendar, 'ok')
   assert.deepEqual(broken.tasks, [])
 })
+
+test('board dates, editor and work hours use the host zone even for a different browser day', async () => {
+  const time = await import('../src/time.js?browser-zone')
+  const instant = Date.UTC(2026, 11, 31, 1)
+  for (const [zone, date, clock] of [['Asia/Shanghai', '2026-12-31', '09:00'], ['America/Los_Angeles', '2026-12-30', '17:00']]) {
+    time.setBoardZone(zone)
+    assert.equal(time.dayKey(instant), date)
+    assert.equal(time.clock(instant), clock)
+    assert.equal(time.inputTime(date, clock), instant)
+    assert.equal(time.clock(time.midnight(instant)), '00:00')
+    assert.equal(time.timeline([], instant).gaps[0].start, time.inputTime(date, '09:00'))
+  }
+  assert.equal(time.inputTime('2026-03-08', '02:30'), NaN)
+  const start = time.inputTime('2026-03-08', '00:00')
+  assert.equal(time.midnight(start, 1) - start, 23 * 3600000)
+})
+
+test('the first bookable minute starts after a meeting ending partway through a minute', () => {
+  const result = findSlot([event('odd', now, now + 30000)], now, 30, hour(10))
+  assert.equal(result.start, now + minute)
+})
+
+test('preserves allowed list links and section locations for a deduplicated task', async () => {
+  const lab = demo(now)
+  const s = await session(lab, 'feishu')
+  const entry = lab.tasks.feishu[0]
+  const atList = (tasklist_guid, section_guid, url) => taskRecord(s, {
+    ...entry, tasklists: [{ tasklist_guid, section_guid, url }],
+  })
+  const merged = uniqueTasks([atList('a', 'one', 'https://applink.feishu.cn/list'),
+    atList('b', 'two', 'https://untrusted.invalid/list')])
+  assert.equal(merged.length, 1)
+  assert.deepEqual(merged[0].locations, [
+    { id: 'a', section: 'one', url: 'https://applink.feishu.cn/list' },
+    { id: 'b', section: 'two', url: null },
+  ])
+})

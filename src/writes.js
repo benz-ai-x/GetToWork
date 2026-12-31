@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { createEvent, finishTask, getEvent, getTask } from './connectors.js'
 import { CheckError } from './read.js'
 import { requireTask } from './planning.js'
-import { overlaps } from './time.js'
+import { receipt } from './records.js'
+import { collides, midnight } from './time.js'
 
 const refused = new Set(['denied', 'restricted', 'expired', 'rejected', 'unsafe'])
-const misses = new Set(['failed', 'uncertain'])
+const blocked = new Set(['denied', 'expired', 'restricted'])
 
 export function review(frame, board, taskKey, kind) {
   if (!['tasks', 'calendar'].includes(kind)) throw new CheckError('invalid')
@@ -14,13 +15,15 @@ export function review(frame, board, taskKey, kind) {
   const session = frame.sessions[source]
   const key = kind + ':' + task.key
   const previous = frame.state.jobs[key]
-  if (previous && previous.status !== 'failed') throw new CheckError('pending')
+  if (previous && ['verified', 'uncertain'].includes(previous.status)) throw new CheckError('pending')
+  const permission = board.sources[source].write[kind]
+  if (blocked.has(permission)) throw new CheckError(permission)
   if (kind === 'tasks' && !task.writable) throw new CheckError('unsafe')
   if (kind === 'calendar') {
     if (!plan?.start || plan.start < board.now || board.sources[source].access.calendar !== 'ok') {
       throw new CheckError('range')
     }
-    if (board.events.some(event => event.key !== task.key && event.busy !== false && overlaps(event, plan))) {
+    if (collides(board.events, plan, task.key)) {
       throw new CheckError('conflict')
     }
   }
@@ -40,8 +43,8 @@ export function previewInfo(ticket, board) {
     id: ticket.marker, kind: ticket.kind, source: ticket.source, task: task.key, target: task.id,
     identity: provider.identity, title: task.title, start: ticket.start, end: ticket.end,
     calendar: provider.calendars.find(item => item.primary)?.name || '个人日历',
-    description: ticket.kind === 'calendar' ? 'Get To Work · ' + ticket.marker : null,
-    shared: task.shared, expires: ticket.expires,
+    description: ticket.kind === 'calendar' ? receipt(ticket.marker) : null,
+    permission: provider.write[ticket.kind], shared: task.shared, expires: ticket.expires,
   }
 }
 
@@ -54,7 +57,7 @@ export async function submit(frame, board, ticket, runtime) {
   const expected = frame.tasks.find(task => task.key === ticket.task)
   const original = await getTask(session, ticket.target)
   if (ticket.account !== session.account || expected.version !== original.version ||
-      !original.mine || original.mineDone || original.key !== ticket.task) throw new CheckError('changed')
+      !original.mine || original.done || original.mineDone || original.key !== ticket.task) throw new CheckError('changed')
   await session.verify()
   if (ticket.expires <= Date.now() || (ticket.kind === 'calendar' && ticket.start < runtime.now())) {
     throw new CheckError('changed')
@@ -69,48 +72,94 @@ export async function submit(frame, board, ticket, runtime) {
     if (error instanceof CheckError && refused.has(error.message)) {
       job.status = 'failed'
       job.error = error.message
+      if (blocked.has(job.error)) recordPermission(frame, job, job.error)
     }
   }
   runtime.store.save(frame.state)
 }
 
-async function verifyCalendar(frame, session, job) {
+function recordPermission(frame, job, value) {
+  const permissions = frame.state.permissions[job.account] ??= {}
+  permissions[job.kind] = value
+}
+
+// A missing record is local to a single operation. A changed identity, in
+// contrast, invalidates everything read for that source in this refresh.
+async function checkedRead(frame, session, read) {
+  let value
+  try { value = await read() } catch { /* keep the receipt pending */ }
+  try {
+    await session.verify()
+    return value
+  } catch {
+    const source = session.source
+    delete frame.sessions[source]
+    frame.events = frame.events.filter(event => event.source !== source)
+    frame.tasks = frame.tasks.filter(task => task.source !== source)
+    frame.sources[source] = {
+      phase: 'connected', enabled: true, access: { calendar: 'changed', tasks: 'changed' }, calendars: [], write: {},
+    }
+    frame.calendarReady = frame.tasksReady = false
+  }
+}
+
+async function reconcileCalendar(frame, session, job) {
   const matches = frame.events.filter(event => event.source === job.source &&
     (!job.calendarId || event.calendarId === job.calendarId) &&
     (job.eventId ? job.eventId === event.id : event.marker === job.marker))
-  if (matches.length > 1) return false
+  if (matches.length > 1) return
   let event = matches[0]
-  if (!event && job.eventId) event = await getEvent(session, job.eventId, job.calendarId)
-  if (!event || event.start !== job.start || event.end !== job.end) return false
-  if (!job.eventId && event.marker !== job.marker) return false
+  if (!event && job.eventId) {
+    if (job.status === 'verified' && job.end <= midnight(frame.now)) return
+    event = await checkedRead(frame, session, () => getEvent(session, job.eventId, job.calendarId))
+    if (event === null) {
+      // Explicit cancellation is distinct from a missing or inaccessible ID.
+      job.status = 'cancelled'
+      const plan = frame.state.plans[job.task]
+      if (plan) frame.state.plans[job.task] = { minutes: plan.minutes, priority: plan.priority }
+      return
+    }
+    if (event && event.end > midnight(frame.now) && event.start < midnight(frame.now, 8)) frame.events.push(event)
+  }
+  if (!event) {
+    if (job.status === 'verified') job.missing = true
+    return
+  }
   job.eventId = event.id
-  if (!matches.length) frame.events.push(event)
-  return true
+  job.moved = event.start !== job.start || event.end !== job.end
+  job.missing = false
+  if (job.status === 'uncertain') recordPermission(frame, job, 'verified')
+  job.status = 'verified'
+  event.task = job.task
+}
+
+async function reconcileTask(frame, session, job) {
+  const listed = frame.tasks.some(item => item.key === job.task)
+  if (job.status === 'verified' && !listed) return
+  const original = await checkedRead(frame, session, () => getTask(session, job.target))
+  if (!original || original.key !== job.task || !original.mine) return
+  if (!original.mineDone) {
+    if (listed && !original.done && job.status === 'verified') job.status = 'reopened'
+    return
+  }
+  if (job.status === 'uncertain') recordPermission(frame, job, 'verified')
+  job.status = 'verified'
+  frame.tasks = frame.tasks.filter(item => item.key !== job.task)
 }
 
 export async function reconcile(frame) {
   for (const job of Object.values(frame.state.jobs)) {
     const session = frame.sessions[job.source]
     if (!session || session.account !== job.account || frame.sources[job.source].access[job.kind] !== 'ok') continue
-    if (job.status === 'uncertain') {
-      try {
-        const confirmed = job.kind === 'tasks'
-          ? (await getTask(session, job.target)).mineDone
-          : await verifyCalendar(frame, session, job)
-        await session.verify()
-        if (confirmed) job.status = 'verified'
-      } catch (error) {
-        if (error instanceof CheckError && error.message === 'changed') throw error
-      }
-    }
-    if (misses.has(job.status)) continue
-    if (job.kind === 'tasks') {
-      frame.tasks = frame.tasks.filter(item => item.key !== job.task)
-      const plan = frame.state.plans[job.task]
-      if (plan?.start >= frame.now) delete frame.state.plans[job.task]
-    } else {
-      const linked = frame.events.find(event => event.source === job.source && event.id === job.eventId)
-      if (linked) linked.task = job.task
-    }
+    if (!['uncertain', 'verified'].includes(job.status)) continue
+    if (job.kind === 'tasks') await reconcileTask(frame, session, job)
+    else await reconcileCalendar(frame, session, job)
+  }
+  // Only a complete view of the same user's open items can release a slot.
+  const open = new Set(frame.tasks.map(task => task.key))
+  for (const [key, plan] of Object.entries(frame.state.plans)) {
+    if (!plan.account || frame.sessions[plan.source]?.account !== plan.account ||
+      frame.sources[plan.source].access.tasks !== 'ok' || open.has(key)) continue
+    if (plan.start >= frame.now) delete frame.state.plans[key]
   }
 }

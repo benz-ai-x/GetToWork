@@ -1,10 +1,6 @@
-import { demo } from './demo.js'
+import { actors, demo } from './demo.js'
 
 export function createLab() {
-  const actors = {
-    wecom: { name: '林晓', person: 'wo_demo_1001', bot: 'demo_bot_9001', org: 'corp_2001' },
-    feishu: { name: '陈雨', person: 'ou_demo_1002', app: 'demo_app_9002', org: 'tenant_2002' },
-  }
   const fixture = demo()
   function runner(source) {
     const user = actors[source]

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { modelReply } from '../src/demo.js'
 import manifest from '../package.json' with { type: 'json' }
 
 const project = fileURLToPath(new URL('../', import.meta.url))
@@ -35,7 +36,7 @@ function isolatedProfile({ desktop, lab, root, mock }) {
     env.GTW_MOCK_MODEL = '1'
     patch += '- id: agent-default-model\n  config:\n    provider: mock\n    model: mock\n' +
       '- insert:\n    - id: gtw-mock\n      name: "@deepseek-ai/dsh-llm-mock"\n      config:\n' +
-      '        reply: \'[{"index":0,"reason":"宿主模拟模型已核对截止时间","risk":"交付窗口将缩短"}]\'\n'
+      `        reply: '${JSON.stringify(modelReply)}'\n`
   }
   writeFileSync(join(profile, 'package.json'), JSON.stringify({
     name: 'gtw-isolated', private: true, dependencies, dsh: { profile: { bundles: [...bundles, manifest.name] } },

@@ -1,8 +1,15 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { endpoint, platforms } from './platforms.js'
-import { clock, dayKey } from './time.js'
+import { clock, dayKey, zone } from './time.js'
+
+export const writeStatus = {
+  verified: '写入已核对', granted: '已获写授权', unknown: '写权限待核实', denied: '缺少写权限',
+  restricted: '企业未开放写入', expired: '写授权过期', unavailable: '暂停写入',
+}
+export const canWrite = value => ['unknown', 'granted', 'verified'].includes(value)
 
 export const messages = {
+  organization: '平台未返回组织，请先在原客户端核对并确认所属组织。',
   ok: '可读取', readable: '可读取', empty: '可读取 · 本次为空', invalid: '操作无效，请刷新重试。',
   identity: '无法确认本人，请先核对授权。', disconnected: '连接已断开，请到插件管理重新授权。',
   denied: '缺少这项权限，请到插件管理补充授权。', expired: '授权已过期，请在原平台续期。',
@@ -49,8 +56,7 @@ export function Tag({ source, local = false }) {
 
 export function dateText(ms, now) {
   if (dayKey(ms) === dayKey(now)) return '今天'
-  const date = new Date(ms)
-  return (date.getMonth() + 1) + '月' + date.getDate() + '日'
+  return new Date(ms).toLocaleDateString('zh-CN', { timeZone: zone(), month: 'long', day: 'numeric' })
 }
 
 export function dueText(task, now) {
@@ -58,9 +64,32 @@ export function dueText(task, now) {
   return dateText(task.due, now) + (task.dateOnly ? '' : ' ' + clock(task.due)) + ' 截止'
 }
 
-export function Origin({ item }) {
+function ListLocation({ entry, task, revision }) {
+  const [location, show] = useState(entry)
+  const [status, update] = useState('')
+  async function lookup() {
+    update('读取中…')
+    try {
+      const result = await request('board', { op: 'location', task, revision, list: entry.id })
+      if (result.error) throw new Error(result.error)
+      show(result.location)
+      update(result.location.url ? '' : '未返回链接，请按编号定位')
+    } catch (error) {
+      update(messages[error.message] || messages.unavailable)
+    }
+  }
+  return <span>清单 {location.name || entry.id} {entry.section && ' · 分组 ' + entry.section}
+    {location.url ? <a href={location.url} target="_blank" rel="noopener noreferrer">打开清单 ↗</a> :
+      <button className="gt-link" onClick={lookup} disabled={status === '读取中…'}>查看清单入口</button>}
+    {status && <small>{status} · {entry.id}</small>}
+  </span>
+}
+
+export function Origin({ item, revision }) {
   return <div className="gt-origin">
-    <span>{platforms[item.source].title} · {item.calendar || item.lists?.join(' / ') || '本人待办'}</span>
+    <span>{platforms[item.source].title} · {item.calendar || !item.locations?.length && item.lists?.join(' / ') || '本人待办'}</span>
+    {item.locations?.map(entry => <ListLocation key={revision + entry.id + ':' + entry.section}
+      entry={entry} task={item.key} revision={revision}/>)}
     {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer">打开原件 ↗</a> :
       <span>原件 ID　{item.id}</span>}
   </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { platforms, providers } from './platforms.js'
-import { midnight, overlaps, timeline, zone, clock } from './time.js'
+import { dayKey, midnight, collides, setBoardZone, timeline, zone, clock } from './time.js'
 import { Icon, messages, Modal, Notice, request } from './ui.jsx'
 import { Connections } from './connections.jsx'
 import { AnalysisScope, Plan, Review } from './editors.jsx'
@@ -16,21 +16,23 @@ function useBoard() {
   const current = useRef(null)
   const pending = useRef(null)
   const timer = useRef(null)
+  const dismiss = () => { clearTimeout(timer.current); advise(null) }
   const announce = (text, danger = false) => tell({ text, danger })
   async function run(op, params = {}) {
     if (pending.current) return
-    const requestId = new AbortController()
-    pending.current = requestId
+    const requestController = new AbortController()
+    pending.current = requestController
     working(true)
     tell(null)
     try {
       const revision = current.current?.revision
-      const result = await request('board', { op, revision, ...params }, requestId.signal)
-      if (requestId.signal.aborted) return
+      const result = await request('board', { op, revision, ...params }, requestController.signal)
+      if (requestController.signal.aborted) return
       const next = result.board
       if (next) {
+        setBoardZone(next.timezone)
         if (revision && revision !== next.revision && op !== 'accept') {
-          advise(null)
+          dismiss()
           if (op === 'refresh' || op === 'demo') {
             announce('看板已更新，请按最新安排重新分析。')
             open(old => old?.type === 'settings' ? old : null)
@@ -46,9 +48,9 @@ function useBoard() {
         advise(result.advice)
         clearTimeout(timer.current)
         timer.current = setTimeout(() => {
-          advise(null)
+          dismiss()
           announce('建议已过期，请重新分析。')
-        }, 300000)
+        }, Math.max(0, result.advice.expires - Date.now()))
       }
       if (op === 'accept') {
         advise(old => old && { ...old, suggestions: old.suggestions.filter(item => item.task !== result.accepted) })
@@ -57,26 +59,26 @@ function useBoard() {
       if (op === 'plan') announce('个人计划已更新。')
       if (op === 'cancel') announce('已取消，未写入。')
       if (op === 'submit') {
-        const labels = { verified: '已回查原件，确认操作成功。', uncertain: '结果待核对。请刷新回查，避免重复提交。', failed: '提交失败，请查看写入记录。' }
+        const labels = { verified: '已回查原件，确认操作成功。', cancelled: '原日程已取消。', uncertain: '结果待核对。请刷新回查，避免重复提交。', failed: '提交失败，请查看写入记录。' }
         announce(labels[result.outcome], result.outcome !== 'verified')
       }
       return result
     } catch (error) {
-      if (requestId.signal.aborted) return
-      if (error.message === 'changed' || op === 'submit' || op === 'advice') {
-        advise(null)
+      if (requestController.signal.aborted) return
+      if (error.message === 'changed' || op === 'submit' || op === 'advice' || op === 'accept') {
+        dismiss()
         open(null)
       }
       if (!messages[error.message] || op === 'refresh') {
         show(null)
         current.current = null
-        advise(null)
+        dismiss()
         open(null)
       }
       announce(op === 'submit' && !messages[error.message] ? '提交回执缺失，请刷新并核对原件。' :
         messages[error.message] || messages.unavailable, true)
     } finally {
-      if (requestId === pending.current) {
+      if (requestController === pending.current) {
         pending.current = null
         working(false)
       }
@@ -96,16 +98,16 @@ function useBoard() {
     }
   }, [])
   const change = next => { tell(null); open(next) }
-  return { board, busy, notice, run, dialog, open: change, advice, dismiss: () => advise(null) }
+  return { board, busy, notice, run, dialog, open: change, advice, dismiss }
 }
 
 function Days({ board, offset, setDay }) {
   return <nav className="gt-days" aria-label="日程日期">
     {Array.from({ length: 8 }, (_, i) => {
-      const date = new Date(midnight(board.now, i))
+      const date = new Date(dayKey(midnight(board.now, i)))
       return <button key={i} aria-pressed={offset === i} onClick={() => setDay(i)}>
-        <small>{i ? '周' + '日一二三四五六'[date.getDay()] : '今天'}</small>
-        <strong>{date.getMonth() + 1}/{date.getDate()}</strong>
+        <small>{i ? '周' + '日一二三四五六'[date.getUTCDay()] : '今天'}</small>
+        <strong>{date.getUTCMonth() + 1}/{date.getUTCDate()}</strong>
       </button>
     })}
   </nav>
@@ -123,8 +125,8 @@ function Content({ api, navigate }) {
   const day = midnight(board.now, offset)
   const view = timeline(board.events, day, board.hours)
   const today = offset ? timeline(board.events, board.now, board.hours) : view
-  const impacted = board.events.filter(item => item.local && (item.late ||
-    board.events.some(other => other.busy !== false && other.key !== item.key && overlaps(item, other)))).map(e => e.key)
+  const impacted = board.events.filter(item => (item.local || item.task) && (item.late ||
+    collides(board.events, item, item.key))).map(e => e.task || e.key)
   function setDay(value) { highlight([]); setOffset(value) }
   function locate(event) {
     setOffset(0)
@@ -173,7 +175,7 @@ function Content({ api, navigate }) {
       <Summary {...{ board, today, locate, filterGroup }}/>
       {advice && <Advice key={advice.id} {...{ advice, board, run, edit, dismiss, locate }}/>}
       <div className="gt-row gt-between gt-nav">
-        <h2>{offset ? '未来七天' : '今天'} <small>{new Date(day).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}</small></h2>
+        <h2>{offset ? '未来七天' : '今天'} <small>{new Date(day).toLocaleDateString('zh-CN', { timeZone: zone(), month: 'long', day: 'numeric', weekday: 'long' })}</small></h2>
         <div className="gt-filters">{['', ...enabled].map(key => <button key={key} aria-pressed={active === key}
           onClick={() => { filter(key); highlight([]) }}>{key ? platforms[key].title : '全部来源'}</button>)}</div>
       </div>

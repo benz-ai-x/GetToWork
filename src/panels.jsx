@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { platforms } from './platforms.js'
 import { byStart, clock, dayKey, dueGroup, minute, timeRange } from './time.js'
-import { dateText, dueText, Icon, messages, Notice, Origin, Tag } from './ui.jsx'
+import { dateText, dueText, Icon, messages, Notice, Origin, Tag, canWrite, writeStatus } from './ui.jsx'
 
 export const groups = { overdue: '已逾期', today: '今天到期', later: '以后到期', none: '无截止日期' }
 
@@ -54,7 +54,7 @@ export function Advice({ advice, board, run, edit, dismiss, locate }) {
           <button className="gt-primary" onClick={() => run('accept', { id: advice.id, task: task.key })}>安排到今天</button>
           <button onClick={() => edit(task, item.start)}>调整</button>
           <button className="gt-plain" onClick={() => ignore([...ignored, item.task])}>忽略</button>
-          <details><summary>查看依据</summary><Origin item={task}/></details>
+          <details><summary>查看依据</summary><Origin revision={board.revision} item={task}/></details>
         </div>
       </div>
     })}
@@ -64,10 +64,11 @@ export function Advice({ advice, board, run, edit, dismiss, locate }) {
         const task = find(item.task)
         if (!task) return null
         const explanation = {
+          affected: '原计划已过时或发生冲突，请核对后调整。不会自动移动已排时段',
           duration: '请补充预计用时', late: '已逾期，请尽快协调交期', taken: '排入前面的建议后空档不足',
           short: '需连续 ' + task.plan?.minutes + ' 分钟，截止前今天合计 ' + item.total + ' 分钟，最长仅 ' + item.maximum + ' 分钟，请协调时间或交期',
         }
-        return <p key={task.key}><Tag source={task.source}/><button className="gt-link" onClick={() => edit(task)}>{task.title}</button> · {explanation[item.problem]}</p>
+        return <p key={task.key}><Tag source={task.source}/>{task.linked ? task.title : <button className="gt-link" onClick={() => edit(task)}>{task.title}</button>} · {explanation[item.problem]}</p>
       })}
     </details>}
   </section>
@@ -103,7 +104,7 @@ export function Agenda({ view, board, source, edit, focus }) {
           })}
         </div>
       </summary>
-      {item.local && target ? <button onClick={() => edit(target)}>调整个人计划</button> : <Origin item={item}/>}
+      {item.reserved ? <small>恢复读取后可核对待办。</small> : item.local && target ? <button onClick={() => edit(target)}>调整个人计划</button> : <Origin revision={board.revision} item={item}/>}
     </details>
   }
   return <section className="gt-panel gt-agenda" aria-label="时间轴">
@@ -133,10 +134,11 @@ export function Tasks({ board, source, group, setGroup, edit, run, impacted }) {
         {rows.map(task => {
           const plan = task.plan
           const preview = kind => run('preview', { kind, task: task.key })
+          const write = board.sources[task.source].write
           const pending = board.jobs.some(job => job.task === task.key && job.status === 'uncertain')
           return <article key={task.key} className="gt-task" aria-label={task.title}>
             <div className="gt-line">
-              <button className="gt-tick" disabled={!task.writable || pending} onClick={() => preview('tasks')}
+              <button className="gt-tick" disabled={!task.writable || pending || !canWrite(write.tasks)} onClick={() => preview('tasks')}
                 aria-label={'完成 ' + task.title} title="预览完成本人待办"><Icon name="check" size={14}/></button>
               <div className="gt-grow">
                 <div className="gt-row"><strong>{task.title}</strong>{plan?.priority && <span className="gt-priority">优先</span>}</div>
@@ -145,6 +147,8 @@ export function Tasks({ board, source, group, setGroup, edit, run, impacted }) {
                 {plan?.start && <p className="gt-when">{task.linked ? '已写入日历' : (plan.locked ? '已固定 ' : '个人计划 ') +
                   dateText(plan.start, board.now) + ' ' + timeRange(plan)}</p>}
                 {impacted.includes(task.key) && <p className="gt-warn">计划受影响，请重新核对</p>}
+                {!canWrite(write.tasks) && <small>{writeStatus[write.tasks]}，请到来源与设置处理。</small>}
+                {plan?.start && !task.linked && !canWrite(write.calendar) && <small>日程{writeStatus[write.calendar]}，请到来源与设置处理。</small>}
                 {!task.writable && <small>{messages.unsafe}</small>}
                 {task.shared && task.writable && <small>多人待办 · 仅完成本人部分</small>}
               </div>
@@ -152,9 +156,9 @@ export function Tasks({ board, source, group, setGroup, edit, run, impacted }) {
                 {plan?.start ? '调整' : '安排'}</button>}
             </div>
             <div className="gt-row gt-task-more">
-              <details><summary>原件</summary><Origin item={task}/></details>
+              <details><summary>原件</summary><Origin revision={board.revision} item={task}/></details>
               {plan?.start && !task.linked && <button className="gt-link" disabled={pending ||
-                board.sources[task.source].access.calendar !== 'ok' || plan.start < board.now}
+                !canWrite(write.calendar) || plan.start < board.now}
                 onClick={() => preview('calendar')}>写入{platforms[task.source].title}日历</button>}
               {pending && <small className="gt-warn">结果待核对</small>}
             </div>
@@ -169,12 +173,14 @@ export function Tasks({ board, source, group, setGroup, edit, run, impacted }) {
 
 export function History({ board }) {
   if (!board.jobs.length) return null
-  const outstanding = board.jobs.filter(job => job.status !== 'verified').length
+  const outstanding = board.jobs.filter(job => ['uncertain', 'failed'].includes(job.status) || job.missing || job.moved).length
   return <details className="gt-history" open={outstanding > 0}>
     <summary>写入记录 · {board.jobs.length} {outstanding > 0 && ' · ' + outstanding + ' 项需关注'}</summary>
     {board.jobs.map(job => <p key={job.key}>
       <Tag source={job.source}/> {job.kind === 'calendar' ? '个人日程' : '本人待办'} · {job.eventId || job.target} · {
-        job.status === 'verified' ? '已核对' : job.status === 'failed' ? '提交失败，' + messages[job.error] :
+        job.status === 'reopened' ? '原待办已重新打开' : job.status === 'cancelled' ? '原日程已取消' :
+        job.status === 'verified' ? job.missing ? '原日程暂无法核对，请到原端检查' :
+          job.moved ? '已关联，原端时间与提交时不同，请核对' : '已核对' : job.status === 'failed' ? '提交失败，' + messages[job.error] :
           '结果待核对，请刷新看板回查原件，切勿重复写入。'}
     </p>)}
   </details>

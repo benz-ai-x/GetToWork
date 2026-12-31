@@ -5,13 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { CheckError, createChecks, decode, probeArgs, reading, runJson } from '../src/read.js'
+import { at, midnight } from '../src/time.js'
 import { createLab } from '../src/lab.js'
 import { createRoute } from '../src/host.js'
 import { platforms } from '../src/platforms.js'
 
 const signal = new AbortController().signal
 
-test('ordinary profiles resolve the bundled CLI and dispatch only fixed read commands', async t => {
+function ordinaryProfile(t, respond) {
   const profile = mkdtempDisposableSync(join(tmpdir(), 'gtw-cli-'))
   t.after(() => profile.remove())
   const dir = realpathSync(profile.path)
@@ -33,18 +34,28 @@ test('ordinary profiles resolve the bundled CLI and dispatch only fixed read com
   const bins = { wecom: fixture(wecomCli, 'wecom-cli'), feishu: fixture('@larksuite/cli', 'lark-cli') }
   const services = { profileContext: { dir }, connectorAccounts: { async *watch() { yield { accounts } } } }
   const calls = []
-  const replies = []
   const subprocess = {
     resolveExecutable: async bin => bin,
     spawn({ argv }) {
       calls.push(argv)
+      const source = Object.keys(bins).find(key => bins[key] === argv[0])
+      assert.ok(source)
+      const response = async function* () {
+        yield Buffer.from(JSON.stringify(await respond(source, argv.slice(1))))
+      }
       return {
-        stdout: Readable.from([Buffer.from(JSON.stringify(replies.shift()))]), stderr: Readable.from([]),
+        stdout: Readable.from(response()), stderr: Readable.from([]),
         done: Promise.resolve({ exitCode: 0 }), terminate() {}, waitForExit() {},
       }
     },
   }
   const route = createRoute({ get: key => services[key], subprocess }, signal, null)
+  return { route, calls, bins }
+}
+
+test('ordinary profiles resolve the bundled CLI and dispatch only fixed read commands', async t => {
+  const replies = []
+  const { route, calls, bins } = ordinaryProfile(t, () => replies.shift())
   for (const source of Object.keys(bins)) {
     const post = async (action, token) => (await route(new Request('https://example.invalid', {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -148,4 +159,55 @@ test('host subprocess transport limits output and discards diagnostics', async (
   assert.deepEqual(await invoke('{"ok":true,"data":{"x":1}}', 0), { x: 1 })
   await assert.rejects(invoke('sensitive', 1), { message: 'unavailable' })
   await assert.rejects(invoke('x'.repeat(1048577), 0), { message: 'tooLarge' })
+})
+
+test('the normal route binds both managed CLI identities, previews and reads back personal writes without real processes', async t => {
+  const fixture = createLab()
+  const { route, calls } = ordinaryProfile(t, async (source, args) => {
+    const data = await fixture.runner(source)(args)
+    return source === 'feishu' ? { ok: true, data } : { errcode: 0, ...data }
+  })
+  let board
+  async function call(op, params = {}) {
+    const result = await (await route(new Request('https://example.invalid', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'board', op, revision: board?.revision, ...params }),
+    }))).json()
+    assert.ok(!result.error, op + ' ' + (result.error || ''))
+    if (result.board) board = result.board
+    return result
+  }
+  await call('refresh')
+  assert.ok(!board.lab && !board.tasks.length)
+  for (const source of ['wecom', 'feishu']) {
+    const { token } = await call('identify', { action: 'identify', source })
+    await call('enable', { token, source })
+  }
+  for (const [source, hour] of [['wecom', 13], ['feishu', 14]]) {
+    const task = board.tasks.find(row => row.source === source && !row.due).key
+    const start = at(midnight(board.now, 1), hour)
+    await call('plan', { mode: 'schedule', task, start, minutes: 30 })
+    for (const kind of ['calendar', 'tasks']) {
+      const { preview } = await call('preview', { task, kind })
+      assert.equal(preview.source, source)
+      const result = await call('submit', { id: preview.id, source: 'injected', task: 'ignored' })
+      assert.equal(result.outcome, 'verified')
+    }
+    assert.equal(board.tasks.some(row => row.key === task), false)
+    assert.equal(board.events.filter(row => row.task === task && row.start === start).length, 1)
+  }
+  assert.equal(fixture.demo.writes.length, 4)
+  assert.ok(calls.every(args => !args.includes('injected') && !args.includes('ignored')))
+})
+
+test('WeCom preserves punctuation in the actor ID and requires manual organization confirmation when missing', async () => {
+  const checks = createChecks()
+  const run = async args => args[0] === 'identity' ? {
+    extra_identity_context: '授权真人用户身份：名字：甲 ID：demo.a@x 机器人身份：名字：乙 ID：bot',
+  } : { items: [] }
+  const who = await checks.identify('wecom', run, signal)
+  assert.equal(who.person, '….a@x')
+  assert.equal(who.org, null)
+  await assert.rejects(checks.probe('wecom', who.token, 'tasks', run, signal), /organization/)
+  assert.equal((await checks.probe('wecom', who.token, 'tasks', run, signal, true)).state, 'empty')
 })

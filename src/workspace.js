@@ -1,18 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { advise, modelRoute } from './advice.js'
+import { taskListLocation } from './connectors.js'
 import { providers } from './platforms.js'
 import { accountKey } from './records.js'
 import { CheckError } from './read.js'
 import { planTask, requireTask } from './planning.js'
 import { present, sync } from './sync.js'
 import { previewInfo, reconcile, review, submit } from './writes.js'
-
-function seedDemoPlans(frame) {
-  const durations = { quote: 30, brief: 60, 'w-plan': 30, 'w-review': 15 }
-  for (const task of frame.tasks) {
-    if (durations[task.id]) frame.state.plans[task.key] = { minutes: durations[task.id], priority: task.id === 'quote' }
-  }
-}
+import { seedDemoPlans } from './demo.js'
 
 export function workspace(runtime) {
   let queue = Promise.resolve()
@@ -41,7 +36,9 @@ export function workspace(runtime) {
     if (op === 'enable') {
       if (!providers.includes(source) || (await runtime.snapshot(signal))[source] !== 'connected') throw new CheckError('changed')
       const who = await runtime.checks.verify(source, input.token, runtime.runner(source), signal)
+      if (!who.org && input.orgConfirmed !== true) throw new CheckError('organization')
       state.pins[source] = accountKey(source, who)
+      delete state.permissions[state.pins[source]]
       runtime.checks.reset(source)
     }
     if (op === 'disable') {
@@ -61,6 +58,11 @@ export function workspace(runtime) {
     if (['enable', 'disable', 'refresh', 'demo'].includes(op)) return { board }
     if (board.revision !== input.revision) return { board, error: 'changed' }
     switch (op) {
+      case 'location': {
+        const task = requireTask(board, input.task)
+        if (!task.locations?.some(list => list.id === input.list)) throw new CheckError('invalid')
+        return { location: await taskListLocation(frame.sessions[task.source], input.list) }
+      }
       case 'calendars': {
         const list = board.sources.feishu.calendars
         if (!frame.sessions.feishu || !Array.isArray(input.ids) || !list.length ||
@@ -87,8 +89,11 @@ export function workspace(runtime) {
         const updated = await load(state, signal)
         if (updated.board.revision !== board.revision) return { board: updated.board, error: 'changed' }
         analyses.clear()
-        analyses.set(id, { ...result, revision: board.revision, expires: Date.now() + 300000 })
-        return { board: updated.board, advice: { ...result, route, id } }
+        const expires = Math.min(Date.now() + 300000,
+          ...result.suggestions.map(item => Date.now() + item.start - updated.board.now + (runtime.lab ? 300000 : 0)))
+        if (expires <= Date.now()) return { board: updated.board, error: 'changed' }
+        analyses.set(id, { ...result, revision: board.revision, expires })
+        return { board: updated.board, advice: { ...result, route, id, expires } }
       }
       case 'accept': {
         const analysis = analyses.get(input.id)

@@ -1,14 +1,8 @@
 import { allowedError, connect, readSource, services } from './connectors.js'
 import { digest } from './records.js'
 import { providers } from './platforms.js'
-import { dayKey } from './time.js'
-
-export function mask(who) {
-  return {
-    name: who.name, person: '…' + who.person.slice(-4), authority: '…' + who.authority.slice(-4),
-    org: who.org ? '…' + who.org.slice(-4) : null,
-  }
-}
+import { mask } from './read.js'
+import { dayKey, zone } from './time.js'
 
 export async function sync(state, runtime, signal) {
   const states = await runtime.snapshot(signal)
@@ -19,7 +13,7 @@ export async function sync(state, runtime, signal) {
   await Promise.all(providers.map(async source => {
     const account = state.pins[source]
     const enabled = !!account || !!startLab
-    const current = { phase: states[source], enabled, access: {}, events: [], tasks: [], calendars: [] }
+    const current = { phase: states[source], enabled, access: {}, write: {}, events: [], tasks: [], calendars: [] }
     sources[source] = current
     if (!enabled) return
     try {
@@ -56,14 +50,37 @@ export async function sync(state, runtime, signal) {
   }
 }
 
+function writeAccess(frame, source, kind) {
+  const session = frame.sessions[source]
+  if (!session || frame.sources[source].access[kind] !== 'ok') return 'unavailable'
+  const grant = session.who.grants?.[kind]
+  if (grant === false) return 'denied'
+  const last = frame.state.permissions[session.account]?.[kind]
+  return last || (grant ? 'granted' : 'unknown')
+}
+
 export function present(frame, lab) {
   const { state, sources, calendarReady, tasksReady, now } = frame
   const events = frame.events.map(({ marker, ...event }) => event)
+  for (const source of frame.enabled) {
+    for (const kind of services) sources[source].write[kind] = writeAccess(frame, source, kind)
+  }
+  // When only the task service is down, keep the account's occupied times
+  // without revealing cached content or carrying data over to another user.
+  for (const [key, plan] of Object.entries(state.plans)) {
+    if (!plan.start || !plan.account || plan.account !== frame.sessions[plan.source]?.account) continue
+    if (sources[plan.source].access.tasks === 'ok' || state.jobs['calendar:' + key]?.status === 'verified') continue
+    events.push({ key, source: plan.source, local: true, title: '已保留的个人安排 · 待办待核实',
+      start: plan.start, end: plan.end, locked: plan.locked, reserved: true })
+  }
   const tasks = frame.tasks.map(task => {
     const { version, ...visible } = task
-    const plan = state.plans[task.key]
+    const saved = state.plans[task.key]
+    const plan = saved && { minutes: saved.minutes, priority: saved.priority, start: saved.start, end: saved.end, locked: saved.locked }
     const job = state.jobs['calendar:' + task.key]
     const linked = job?.status === 'verified'
+    const event = linked && events.find(item => item.task === task.key)
+    if (event && plan) Object.assign(plan, { start: event.start, end: event.end })
     if (plan?.start && !linked) {
       events.push({
         key: task.key, title: task.title, source: task.source, local: true, locked: plan.locked,
@@ -75,12 +92,12 @@ export function present(frame, lab) {
   const jobs = Object.entries(state.jobs).filter(([, job]) => frame.sessions[job.source]?.account === job.account)
     .map(([key, job]) => ({
       key, kind: job.kind, source: job.source, target: job.target, status: job.status,
-      error: job.error, eventId: job.eventId, task: job.task, start: job.start, end: job.end,
+      error: job.error, moved: job.moved, missing: job.missing, eventId: job.eventId, task: job.task, start: job.start, end: job.end,
     }))
-  const scope = providers.map(p => [sources[p].phase, sources[p].access, sources[p].calendars])
-  const revision = digest(dayKey(now), state.pins, state.hours, scope, tasks, frame.tasks.map(t => t.version), events, jobs)
+  const scope = providers.map(p => [sources[p].phase, sources[p].access, sources[p].write, sources[p].calendars])
+  const revision = digest(zone(), dayKey(now), state.pins, state.hours, scope, tasks, frame.tasks.map(t => t.version), events, jobs)
   return {
-    now, revision, hours: state.hours, calendarReady, tasksReady, sources, tasks, events, jobs,
+    now, timezone: zone(), revision, hours: state.hours, calendarReady, tasksReady, sources, tasks, events, jobs,
     lab: !!lab, flags: lab?.flags,
   }
 }

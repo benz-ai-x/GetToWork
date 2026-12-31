@@ -86,7 +86,7 @@ export function createRoute(ctx, lifetime, lab) {
       }
       const run = runFor(source)
       if (action === 'identify') return respond(await checks.identify(source, run, signal))
-      return respond(await checks.probe(source, token, kind, run, signal))
+      return respond(await checks.probe(source, token, kind, run, signal, input.orgConfirmed))
     } catch (error) {
       if (error instanceof CheckError) return respond({ error: error.message }, 409)
       return respond({ error: 'unavailable' }, 503)

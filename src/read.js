@@ -3,6 +3,7 @@ import { accessSync, constants, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { dayKey, midnight } from './time.js'
 import { platforms } from './platforms.js'
 
 // Resolve the vendor distribution relative to the active DSH connector.
@@ -70,7 +71,7 @@ export function decode(raw, exitCode = 0) {
   return raw.data ?? raw
 }
 
-const id = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(value) ? value : ''
+const id = value => typeof value === 'string' && /^[A-Za-z0-9_@.-]{1,160}$/.test(value) ? value : ''
 const label = value => typeof value === 'string' ? value.replace(/[\r\n\t]/g, ' ').trim().slice(0, 60) : ''
 const tail = key => '…' + key.slice(-4)
 
@@ -82,31 +83,40 @@ export async function readIdentity(source, run, signal) {
         auth.verified === false || (auth.tenantKey && user.tenantKey && auth.tenantKey !== user.tenantKey)) {
       throw new CheckError('identity')
     }
-    return { person: user.openId, name: label(user.userName), authority: auth.appId, org: id(auth.tenantKey || user.tenantKey) }
+    const scopes = user.scopes ?? user.scope
+    const granted = Array.isArray(scopes) ? scopes : typeof scopes === 'string' ? scopes.split(/[ ,]+/) : []
+    const grants = granted.length ? {
+      tasks: granted.includes('task:task:write'),
+      calendar: granted.some(scope => ['calendar:calendar', 'calendar:calendar.event:create'].includes(scope)),
+    } : undefined
+    return { grants, person: user.openId, name: label(user.userName), authority: auth.appId, org: id(auth.tenantKey || user.tenantKey) }
   }
   const raw = await run(['identity', 'whoami'], signal)
   const context = raw?.extra_identity_context
-  const person = /授权真人用户身份：\s*名字：(.+?)\s*ID：([\w-]+)/su.exec(context)
-  const bot = /机器人身份：\s*名字：(.+?)\s*ID：([\w-]+)/su.exec(context)
-  if (!id(person?.[2]) || !id(bot?.[2])) throw new CheckError('identity')
-  return { person: person[2], name: label(person[1]), authority: bot[2], org: id(raw.corp_id) }
+  const person = /授权真人用户身份：\s*名字：((?:(?!ID：|身份：).)+?)\s*ID：([\w@.-]+)(?=\s|$|[，。；）])/su.exec(context)
+  const bot = /机器人身份：\s*名字：((?:(?!ID：|身份：).)+?)\s*ID：([\w@.-]+)(?=\s|$|[，。；）])/su.exec(context)
+  if (!id(person?.[2]) || !id(bot?.[2]) || person[2] === bot[2]) throw new CheckError('identity')
+  const org = id(raw.corp_id) || id(/(?:企业|组织)\s*ID[：:]\s*([\w.-]+)(?=\s|$|[，。；）])/u.exec(context)?.[1])
+  return { person: person[2], name: label(person[1]), authority: bot[2], org }
 }
 
-function day(date) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(x => String(x).padStart(2, '0')).join('-')
+export function mask(who) {
+  return {
+    name: who.name, person: tail(who.person), authority: tail(who.authority),
+    org: who.org ? tail(who.org) : null,
+  }
 }
 
 // M1 tests access only. A successful first page is never a total count.
 export function probeArgs(source, kind, now = new Date()) {
-  const today = day(now)
+  const today = dayKey(now)
   if (source === 'wecom') return kind === 'tasks'
     ? ['todo', 'list', '--status-filter', 'proceed', '--limit', '1']
     : ['calendar', 'schedules', 'list', '--begin-time', today + ' 00:00:00', '--end-time', today + ' 23:59:59']
-  const next = new Date(now)
-  next.setDate(next.getDate() + 1)
+  const next = midnight(now, 1)
   return kind === 'tasks'
     ? ['task', '+get-my-tasks', '--as', 'user', '--complete=false', '--page-limit', '1', '--json']
-    : ['calendar', '+agenda', '--as', 'user', '--start', today, '--end', day(next), '--json']
+    : ['calendar', '+agenda', '--as', 'user', '--start', today, '--end', dayKey(next), '--json']
 }
 
 export function reading(source, kind, data) {
@@ -144,10 +154,7 @@ export function createChecks() {
       const who = await readIdentity(source, run, signal)
       const token = randomUUID()
       active.set(source, { token, signature: signature(who), expires: Date.now() + 300000 })
-      return {
-        token, name: who.name, person: tail(who.person), authority: tail(who.authority),
-        org: who.org ? tail(who.org) : null,
-      }
+      return { token, ...mask(who) }
     },
     async verify(source, token, run, signal) {
       validate(source, token)
@@ -160,9 +167,10 @@ export function createChecks() {
         throw error
       }
     },
-    async probe(source, token, kind, run, signal) {
+    async probe(source, token, kind, run, signal, orgConfirmed) {
       if (!['calendar', 'tasks'].includes(kind)) throw new CheckError('invalid')
-      await this.verify(source, token, run, signal)
+      const who = await this.verify(source, token, run, signal)
+      if (!who.org && orgConfirmed !== true) throw new CheckError('organization')
       let state
       try {
         state = reading(source, kind, await run(probeArgs(source, kind), signal))

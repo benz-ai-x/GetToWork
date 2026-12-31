@@ -1,25 +1,55 @@
 export const minute = 60000
-export const pad = n => String(n).padStart(2, '0')
-export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+// The client adopts the time zone of its DSH host. Model, editor and CLI
+// boundaries all carry actual instants, including across daylight saving.
+let boardZone
+export const zone = () => boardZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+export const setBoardZone = value => { boardZone = value }
+const formats = new Map()
+
+function civil(ms, timeZone = zone()) {
+  if (!formats.has(timeZone)) {
+    formats.set(timeZone, new Intl.DateTimeFormat('en-CA', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }))
+  }
+  const parts = Object.fromEntries(formats.get(timeZone).formatToParts(ms).map(p => [p.type, Number(p.value)]))
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second)
+}
+
+function instant(civilTime, timeZone, normalize = false) {
+  if (!Number.isFinite(civilTime)) return NaN
+  let guess = civilTime
+  for (let i = 0; i < 3; i++) {
+    const correction = civilTime - (civil(guess, timeZone) + guess % 1000)
+    if (!correction) return guess
+    guess += correction
+  }
+  // A skipped hour may normalize a work boundary, never an explicit choice.
+  return normalize ? Math.max(guess, guess + civilTime - civil(guess, timeZone)) : NaN
+}
 
 export function dayKey(ms) {
-  const d = new Date(ms)
-  return [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join('-')
+  return new Date(civil(ms)).toISOString().slice(0, 10)
 }
 
 export function midnight(ms, offset = 0) {
-  const d = new Date(ms)
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offset).getTime()
+  return at(ms, 24 * offset)
 }
 
 export function at(ms, hour, minutes = 0) {
-  const d = new Date(ms)
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minutes).getTime()
+  const date = new Date(civil(ms))
+  return instant(date.setUTCHours(hour, minutes, 0, 0), zone(), true)
 }
 
 export function clock(ms) {
-  const d = new Date(ms)
-  return pad(d.getHours()) + ':' + pad(d.getMinutes())
+  if (!Number.isFinite(ms)) return '—'
+  return new Date(civil(ms)).toISOString().slice(11, 16)
+}
+
+export function inputTime(date, time) {
+  if (!date || !time) return NaN
+  return instant(Date.parse(date + 'T' + time + 'Z'), zone())
 }
 
 export const wall = ms => dayKey(ms) + ' ' + clock(ms) + ':00'
@@ -35,25 +65,20 @@ export function parseTime(value, timezone) {
   }
   if (typeof value !== 'string') return NaN
   if (/^\d{4}-\d\d-\d\d$/.test(value)) {
-    const result = Date.parse(value + 'T00:00:00')
-    return dayKey(result) === value ? result : NaN
+    const result = inputTime(value, '00:00')
+    return Number.isFinite(result) && dayKey(result) === value ? result : NaN
   }
   const iso = value.replace(' ', 'T')
-  if (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) || !timezone) return Date.parse(iso)
+  if (/[zZ]|[+-]\d\d:?\d\d$/.test(iso)) return Date.parse(iso)
   const local = Date.parse(iso + 'Z')
-  if (!Number.isFinite(local)) return NaN
-  if (!timezone.timezone_id) return timezone.timezone_offset == null
-    ? Date.parse(iso) : local - Number(timezone.timezone_offset) * 1000
-  const format = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: timezone.timezone_id, hourCycle: 'h23', dateStyle: 'short', timeStyle: 'medium',
-  })
-  let guess = local
-  for (let i = 0; i < 3; i++) {
-    const correction = local - Date.parse(format.format(guess).replace(' ', 'T') + 'Z')
-    if (!correction) return guess
-    guess += correction
+  if (!timezone?.timezone_id && timezone?.timezone_offset != null) {
+    return local - Number(timezone.timezone_offset) * 1000
   }
-  return NaN
+  return instant(local, timezone?.timezone_id || zone())
+}
+
+export function collides(events, slot, excludeKey) {
+  return events.some(event => event.key !== excludeKey && event.busy !== false && overlaps(event, slot))
 }
 
 export function dueGroup(due, now) {
@@ -93,7 +118,7 @@ export function timeline(items, day, hours = [9, 18]) {
 export function findSlot(items, now, minutes, due, hours) {
   const earliest = Math.ceil(now / minute) * minute
   for (const gap of timeline(items, now, hours).gaps) {
-    const start = Math.max(gap.start, earliest)
+    const start = Math.ceil(Math.max(gap.start, earliest) / minute) * minute
     const end = start + minutes * minute
     if (end <= gap.end && (!due || end <= due)) return { start, end }
   }

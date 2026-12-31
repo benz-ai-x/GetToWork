@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { platforms, providers } from './platforms.js'
-import { Icon, messages, Notice, request, Tag } from './ui.jsx'
+import { zone } from './time.js'
+import { Icon, messages, Notice, request, Tag, writeStatus } from './ui.jsx'
 
 const phases = {
   missing: '未安装', inactive: '未启用', checking: '检查中', disconnected: '待授权',
@@ -11,6 +12,7 @@ const names = { calendar: '日程', tasks: '待办' }
 function Account({ source, board, run, navigate }) {
   const info = board.sources[source]
   const [identity, identify] = useState(null)
+  const [orgConfirmed, confirmOrg] = useState(false)
   const [checks, results] = useState({})
   const [checking, wait] = useState('')
   const [error, fail] = useState('')
@@ -24,9 +26,10 @@ function Account({ source, board, run, navigate }) {
     try {
       if (kind === 'identify') {
         results({})
+        confirmOrg(false)
         identify(await request('identify', { source }))
       } else {
-        const result = await request('probe', { source, kind, token: identity.token })
+        const result = await request('probe', { source, kind, token: identity.token, orgConfirmed })
         results(last => ({ ...last, [kind]: result }))
       }
     } catch (e) {
@@ -46,20 +49,23 @@ function Account({ source, board, run, navigate }) {
           : '请先核对本人和组织。'}</span>
         <button disabled={!!checking} onClick={() => check('identify')}>{checking === 'identify' ? '核对中…' : '核对身份'}</button>
       </div>
+      {identity && !identity.org && <label><input type="checkbox" checked={orgConfirmed}
+        onChange={event => confirmOrg(event.target.checked)}/>我已在原客户端核对所属组织和当前身份</label>}
       <Notice danger>{error}</Notice>
       {(identity || info.enabled) && Object.entries(names).map(([kind, label]) => {
         const time = checks[kind]?.checkedAt || (!identity && info.last?.[kind])
         const result = checks[kind]?.state || (!identity && info.access[kind])
         return <div className="gt-row gt-between" key={kind}>
-          <span>{label}　{messages[result] || '待试读'} {time && <small>{checks[kind] ? '检查' : '上次成功'} {new Date(time).toLocaleString('zh-CN')}</small>}</span>
-          {identity && <button disabled={!!checking} onClick={() => check(kind)}>{checking === kind ? '试读中…' : '试读' + label}</button>}
+          <span>{label}　{messages[result] || '待试读'} · {identity ? '写权限待核实' : writeStatus[info.write[kind]]} {time && <small>{checks[kind] ? '检查' : '上次成功'} {new Date(time).toLocaleString('zh-CN', { timeZone: zone() })}</small>}</span>
+          {identity && <button disabled={!!checking || (!identity.org && !orgConfirmed)} onClick={() => check(kind)}>{checking === kind ? '试读中…' : '试读' + label}</button>}
         </div>
       })}
       <small>{source === 'wecom' ? '日程和机器人可见的本人待办。授权过期请前往企微机器人授权管理续期。' :
         '本人负责的任务和选中日历。缺少权限请在飞书插件中补充授权。'}</small>
-      {identity && <button className="gt-primary" disabled={!!checking}
+      {info.enabled && !identity && <small>写权限未知时仅在确认提交后回查。若写入被拒，请补充授权后重新核对并确认账号。</small>}
+      {identity && <button className="gt-primary" disabled={!!checking || (!identity.org && !orgConfirmed)}
         onClick={async () => {
-          const result = await run('enable', { source, token: identity.token })
+          const result = await run('enable', { source, token: identity.token, orgConfirmed })
           if (result) { identify(null); results({}) }
         }}>确认此账号并读取看板</button>}
     </>}

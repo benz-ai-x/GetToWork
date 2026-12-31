@@ -1,19 +1,33 @@
 import { CheckError } from './read.js'
 import { at, midnight, wall } from './time.js'
 
+export const actors = {
+  wecom: { name: '林晓', person: 'wo_demo_1001', bot: 'demo_bot_9001', org: 'corp_2001' },
+  feishu: { name: '陈雨', person: 'ou_demo_1002', app: 'demo_app_9002', org: 'tenant_2002' },
+}
+
+export const modelReply = [{ index: 0, reason: '宿主模拟模型已核对截止时间', risk: '交付窗口将缩短' }]
+
+export function seedDemoPlans(frame) {
+  const durations = { quote: 30, brief: 60, 'w-plan': 30, 'w-review': 15 }
+  for (const task of frame.tasks) {
+    if (durations[task.id]) frame.state.plans[task.key] = { minutes: durations[task.id], priority: task.id === 'quote' }
+  }
+}
+
 // Same command surface as the official clients. No subprocess or network.
 export function demo(now = Date.now()) {
   now = at(now, 9)
   const stamp = date => ({ timestamp: String(date / 1000) })
   const start = (h, m = 0) => at(now, h, m)
   const task = (guid, summary, due) => ({
-    guid, summary, members: [{ id: 'ou_demo_1002', role: 'assignee' }],
+    guid, summary, members: [{ id: actors.feishu.person, role: 'assignee' }],
     status: 'todo', ...(due && { due: { timestamp: String(due) } }),
     tasklists: [{ tasklist_guid: '客户交付' }], updated_at: '1',
   })
   const todo = (id, title, due) => ({
     todo_id: id, title, user_status: 'accept', status: 'proceed', source: 'group_chat',
-    followers: [{ userid: 'wo_demo_1001', user_status: 'accept' }, { userid: 'wo_demo_1003', user_status: 'accept' }],
+    followers: [{ userid: actors.wecom.person, user_status: 'accept' }, { userid: 'wo_demo_1003', user_status: 'accept' }],
     ...(due && { deadline: { type: 'datetime', value: wall(due) } }),
   })
   const teams = task('f-team', '确认跨部门评审结论', start(17))
@@ -76,6 +90,10 @@ export function demo(now = Date.now()) {
         }
       }
       if (domain === 'task') {
+        if (method === 'tasklists' && verb === 'get') {
+          const guid = field('--tasklist-guid')
+          return { tasklist: { guid, name: guid } }
+        }
         if (verb === 'list') return { items: list.filter(row => row.status !== 'done') }
         if (verb === 'get') return { task: list.find(row => row.guid === field('--task-guid')) }
         if (method === '+complete') {
