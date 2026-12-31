@@ -69,12 +69,27 @@ test('checks two identities and independent read permissions without a live acco
     await source.getByText(/组织 …200[12]/).waitFor()
     for (const kind of ['日程', '待办']) {
       await source.getByRole('button', { name: '试读' + kind }).click()
-      await source.getByRole('button', { name: '重试' + kind }).waitFor()
+      await source.getByRole('button', { name: '再查' + kind }).waitFor()
     }
     assert.equal(await source.locator('.gtw-ok').count(), 2)
   }
   await page.getByText('可读取 · 本次为空').waitFor()
   if (process.env.GTW_SCREENSHOT) await page.screenshot({ path: process.env.GTW_SCREENSHOT })
+  for (const name of ['企业微信', '飞书']) {
+    const source = page.getByRole('region', { name, exact: true })
+    const calendar = source.getByRole('button', { name: '演练创建日程' })
+    await calendar.click()
+    await source.getByRole('button', { name: '取消', exact: true }).click()
+    await source.getByText('已取消，未写入').waitFor()
+    await calendar.click()
+    await source.getByRole('button', { name: '确认演练' }).click()
+    await source.getByText('演练通过 · 个人日程已核对').waitFor()
+    await source.getByRole('button', { name: '演练完成待办' }).click()
+    await source.getByText(name === '企业微信' ? /仅完成本人部分/ : /唯一负责人/).waitFor()
+    await source.getByRole('button', { name: '确认演练' }).click()
+    await source.getByText(name === '企业微信' ? /其他成员未变/ : /本人任务已核对完成/).waitFor()
+  }
+  if (process.env.GTW_RESULT) await page.screenshot({ path: process.env.GTW_RESULT })
   await page.getByRole('button', { name: '刷新状态' }).click()
   await page.getByRole('button', { name: '核对身份' }).nth(1).waitFor()
   assert.equal(await page.locator('.gtw-ok').count(), 0)

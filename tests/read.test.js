@@ -1,11 +1,68 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempDisposableSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { CheckError, createChecks, decode, probeArgs, reading, runJson } from '../src/read.js'
 import { createLab } from '../src/lab.js'
 import { createRoute } from '../src/host.js'
+import { platforms } from '../src/platforms.js'
 
 const signal = new AbortController().signal
+
+test('ordinary profiles resolve the bundled CLI and dispatch only fixed read commands', async t => {
+  const profile = mkdtempDisposableSync(join(tmpdir(), 'gtw-cli-'))
+  t.after(() => profile.remove())
+  const dir = realpathSync(profile.path)
+  const wecomCli = `@wecom/cli-${process.platform}-${process.arch}`
+  function fixture(name, program) {
+    const root = join(dir, 'node_modules', name)
+    mkdirSync(join(root, 'bin'), { recursive: true })
+    writeFileSync(join(root, 'package.json'), '{}')
+    if (!program) return
+    const path = join(root, 'bin', program + (process.platform === 'win32' ? '.exe' : ''))
+    writeFileSync(path, '', { mode: 0o700 })
+    return path
+  }
+  const accounts = Object.values(platforms).map(({ bundle }) => {
+    fixture(bundle)
+    return { packageName: bundle, display: { phase: 'connected' } }
+  })
+  fixture('@wecom/cli')
+  const bins = { wecom: fixture(wecomCli, 'wecom-cli'), feishu: fixture('@larksuite/cli', 'lark-cli') }
+  const services = { profileContext: { dir }, connectorAccounts: { async *watch() { yield { accounts } } } }
+  const calls = []
+  const replies = []
+  const subprocess = {
+    resolveExecutable: async bin => bin,
+    spawn({ argv }) {
+      calls.push(argv)
+      return {
+        stdout: Readable.from([Buffer.from(JSON.stringify(replies.shift()))]), stderr: Readable.from([]),
+        done: Promise.resolve({ exitCode: 0 }), terminate() {}, waitForExit() {},
+      }
+    },
+  }
+  const route = createRoute({ get: key => services[key], subprocess }, signal, null)
+  for (const source of Object.keys(bins)) {
+    const post = async (action, token) => (await route(new Request('https://example.invalid', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source, token, action, kind: 'tasks', argv: ['ignored'] }),
+    }))).json()
+    const identify = source === 'wecom' ? ['identity', 'whoami'] : ['auth', 'status', '--verify', '--json']
+    const user = await createLab().runner(source)(identify)
+    replies.push(user, user, { items: [{ title: 'private' }] }, user)
+    const identity = await post('identify')
+    assert.ok(identity.token)
+    const result = await post('probe', identity.token)
+    assert.equal(result.state, 'readable')
+    assert.ok(!JSON.stringify(result).includes('private'))
+    assert.deepEqual(await post('confirm', identity.token), { error: 'invalid' })
+    const expected = [identify, identify, probeArgs(source, 'tasks'), identify]
+    assert.deepEqual(calls.splice(0), expected.map(args => [bins[source], ...args]))
+  }
+})
 
 test('selects user scope, first-page samples and local dates at a year boundary', () => {
   const now = new Date(2026, 11, 31, 23, 0)

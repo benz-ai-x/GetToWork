@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { platforms, providers, endpoint } from './platforms.js'
 import { CheckError, createChecks, executable, runJson } from './read.js'
 import { createLab } from './lab.js'
+import { rehearsal } from './rehearsal.js'
 
 export const name = 'get-to-work'
 export const inject = ['connection', 'subprocess']
@@ -35,6 +36,7 @@ export async function connections(ctx, signal) {
 
 export function createRoute(ctx, lifetime, lab) {
   const checks = createChecks()
+  const exercise = lab ? rehearsal(lab) : null
   const snapshot = signal => lab ? lab.states : connections(ctx, signal)
   return async request => {
     const respond = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -50,7 +52,8 @@ export function createRoute(ctx, lifetime, lab) {
         for (const key of providers) if (states[key] !== 'connected') checks.reset(key)
         return respond({ states, lab: Boolean(lab) })
       }
-      if (!providers.includes(source) || !['identify', 'probe'].includes(action)) {
+      const simulating = exercise && ['preview', 'confirm', 'cancel'].includes(action)
+      if (!providers.includes(source) || (!simulating && !['identify', 'probe'].includes(action))) {
         return respond({ error: 'invalid' }, 400)
       }
       if ((await snapshot(signal))[source] !== 'connected') {
@@ -65,6 +68,11 @@ export function createRoute(ctx, lifetime, lab) {
         run = (args, signal) => runJson(ctx.subprocess, bin, args, signal)
       }
       if (action === 'identify') return respond(await checks.identify(source, run, signal))
+      if (simulating) {
+        await checks.verify(source, token, run, signal)
+        checks.requireRead(source, token, kind)
+        return respond(await exercise(input))
+      }
       return respond(await checks.probe(source, token, kind, run, signal))
     } catch (error) {
       if (error instanceof CheckError) return respond({ error: error.message }, 409)

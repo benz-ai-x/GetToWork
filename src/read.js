@@ -130,8 +130,12 @@ export function createChecks() {
   const signature = value => JSON.stringify([value.person, value.authority, value.org])
   function validate(source, token, who) {
     const expected = active.get(source)
-    if (!expected || expected.expires <= Date.now() || expected.token !== token ||
-        expected.signature !== signature(who)) throw new CheckError('changed')
+    if (!expected || expected.token !== token) throw new CheckError('changed')
+    if (expected.expires <= Date.now() || (who && expected.signature !== signature(who))) {
+      active.delete(source)
+      throw new CheckError('changed')
+    }
+    return expected
   }
   return {
     reset(source) { active.delete(source) },
@@ -139,18 +143,28 @@ export function createChecks() {
       active.delete(source)
       const who = await readIdentity(source, run, signal)
       const token = randomUUID()
-      active.set(source, { token, signature: signature(who), expires: Date.now() + 300000 })
+      active.set(source, { token, signature: signature(who), expires: Date.now() + 300000, readable: new Set() })
       return {
         token, name: who.name, person: tail(who.person), authority: tail(who.authority),
         org: who.org ? tail(who.org) : null,
       }
     },
     async verify(source, token, run, signal) {
-      validate(source, token, await readIdentity(source, run, signal))
+      validate(source, token)
+      try {
+        validate(source, token, await readIdentity(source, run, signal))
+      } catch (error) {
+        if (active.get(source)?.token === token) active.delete(source)
+        throw error
+      }
+    },
+    requireRead(source, token, kind) {
+      if (!validate(source, token).readable.has(kind)) throw new CheckError('changed')
     },
     async probe(source, token, kind, run, signal) {
       if (!['calendar', 'tasks'].includes(kind)) throw new CheckError('invalid')
       await this.verify(source, token, run, signal)
+      validate(source, token).readable.delete(kind)
       let state
       try {
         state = reading(source, kind, await run(probeArgs(source, kind), signal))
@@ -158,6 +172,8 @@ export function createChecks() {
         state = error instanceof CheckError ? error.message : 'unavailable'
       }
       await this.verify(source, token, run, signal)
+      const record = validate(source, token)
+      if (state === 'empty' || state === 'readable') record.readable.add(kind)
       return { state, checkedAt: new Date().toISOString() }
     },
   }

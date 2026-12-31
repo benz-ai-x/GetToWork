@@ -42,6 +42,10 @@
 .gtw-checks { border-top: 1px solid var(--gtw-line); margin-top: 14px; padding-top: 6px }
 .gtw-service { margin: 8px auto }
 .gtw-service span { font-size: 13px }
+.gtw-actions { justify-content: flex-end }
+.gtw-review { padding: 13px; width: 100%; min-width: 0; background: var(--gtw-bg); border-radius: 10px }
+.gtw-review p { margin-top: 3px; font-size: 13px }
+.gtw-review .gtw-row { justify-content: flex-end; margin-top: 10px }
 .gtw-ok { color: var(--gtw-green) }
 .gtw-issue { color: var(--gtw-warn) }
 .gtw-badge, .gtw-status { display: inline-flex; font-size: 12px; border-radius: 6px; padding: 2px 8px; background: var(--gtw-bg) }

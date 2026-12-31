@@ -39,6 +39,41 @@ const reasons = {
 }
 const services = { calendar: '日程', tasks: '待办' }
 
+function Exercise({ source, identity, kind, busy, setBusy }) {
+  const [review, setReview] = useState(null)
+  const [state, setState] = useState('')
+  async function send(action) {
+    setBusy('exercise')
+    try {
+      const result = await call(action, { source, kind, token: identity.token, previewId: review?.previewId })
+      setReview(result.previewId ? result : null)
+      setState(result.state || '')
+    } catch (err) {
+      setReview(null)
+      setState(err.message === 'changed' ? 'changed' : 'uncertain')
+    } finally {
+      setBusy('')
+    }
+  }
+  const verified = kind === 'calendar' ? '个人日程已核对' : source === 'wecom' ? '仅本人已完成，其他成员未变' : '本人任务已核对完成'
+  if (state === 'verified') return <span className="gtw-ok" role="status">演练通过 · {verified}</span>
+  if (state === 'changed') return <span role="alert">{reasons.changed}</span>
+  if (state === 'pending' || state === 'uncertain') return <span role="alert">演练结果待核对，请勿重复操作。</span>
+  if (!review) return <>
+    {state === 'cancelled' && <span role="status">已取消，未写入</span>}
+    <button disabled={!!busy} onClick={() => send('preview')}>{kind === 'calendar' ? '演练创建日程' : '演练完成待办'}</button>
+  </>
+  return <div className="gtw-review" role="group" aria-label="演练预览">
+    <strong>{review.title}</strong>
+    <p>{platforms[source].title} · {identity.name} {identity.person} · 仅模拟</p>
+    <p>{review.detail}</p>
+    <div className="gtw-row">
+      <button disabled={!!busy} onClick={() => send('cancel')}>取消</button>
+      <button disabled={!!busy} className="gtw-primary" onClick={() => send('confirm')}>确认演练</button>
+    </div>
+  </div>
+}
+
 function Checks({ source, lab }) {
   const [identity, setIdentity] = useState(null)
   const [results, setResults] = useState({})
@@ -94,11 +129,15 @@ function Checks({ source, lab }) {
             </span>
             {result && <time dateTime={result.checkedAt}>{new Date(result.checkedAt).toLocaleTimeString('zh-CN')}</time>}
           </div>
-          <button disabled={!!busy} onClick={() => check(kind)}>{result ? '重试' : '试读'}{title}</button>
+          <div className="gtw-row gtw-actions">
+            <button disabled={!!busy} onClick={() => check(kind)}>{result ? '再查' : '试读'}{title}</button>
+            {lab && ok && <Exercise key={result.checkedAt} {...{ source, identity, kind, busy, setBusy }}/>}
+          </div>
         </div>
       })}
     </div>}
-    {identity && <p className="gtw-note">只检查今日安排和待办样本是否可读，不显示或保存正文。</p>}
+    {identity && <p className="gtw-note">{lab ? '演练只操作模拟记录，重启后重置。' :
+      '只检查今日安排和待办样本是否可读，不显示或保存正文。'}</p>}
   </>
 }
 
