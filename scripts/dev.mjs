@@ -14,7 +14,7 @@ function linkPackage(profile, name, root) {
   symlinkSync(resolve(root), link, 'junction')
 }
 
-function isolatedProfile({ desktop, lab, root, mock }) {
+function isolatedProfile({ desktop, lab, root, mock, prepare }) {
   const home = mkdtempSync(join(tmpdir(), 'get-to-work-'))
   const env = {
     PATH: process.env.PATH, HOME: home, USERPROFILE: home, ZDOTDIR: home, TMPDIR: tmpdir(),
@@ -38,6 +38,13 @@ function isolatedProfile({ desktop, lab, root, mock }) {
       '- insert:\n    - id: gtw-mock\n      name: "@deepseek-ai/dsh-llm-mock"\n      config:\n' +
       `        reply: '${JSON.stringify(modelReply)}'\n`
   }
+  if (prepare) {
+    patch += prepare(home, (name, directory) => {
+      linkPackage(profile, name, directory)
+      dependencies[name] = 'link:' + directory
+      bundles.push(name)
+    })
+  }
   writeFileSync(join(profile, 'package.json'), JSON.stringify({
     name: 'gtw-isolated', private: true, dependencies, dsh: { profile: { bundles: [...bundles, manifest.name] } },
   }))
@@ -51,10 +58,10 @@ function checkVersion(version) {
   }
 }
 
-export function startDsh({ lab, root = project, port = 0, mock }) {
+export function startDsh({ lab, root = project, port = 0, mock, prepare }) {
   const bin = process.env.DSH_CLI ? resolve(process.env.DSH_CLI) : 'dsh'
   const [exe, ...args] = /\.[cm]?js$/.test(bin) ? [process.execPath, bin] : [bin]
-  const { home, env } = isolatedProfile({ lab, root, mock })
+  const { home, env } = isolatedProfile({ lab, root, mock, prepare })
   checkVersion(execFileSync(exe, [...args, '--version'], { env, encoding: 'utf8', cwd: home }))
   return spawn(exe, [...args, 'web', '--no-open', '--host', '127.0.0.1', '--port', String(port)], {
     cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'],

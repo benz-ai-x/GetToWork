@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
+import { connectorFixture } from './fixtures/connectors.js'
+import { at, dayKey, midnight, wall } from '../src/time.js'
 import { startDsh } from '../scripts/dev.mjs'
 
 function address(child) {
@@ -24,8 +26,8 @@ function address(child) {
   })
 }
 
-async function openBoard(t, lab, mock, timezoneId) {
-  const child = startDsh({ lab, root: process.env.GTW_PACKED_ROOT, mock })
+async function openBoard(t, { lab = true, mock, timezoneId, prepare } = {}) {
+  const child = startDsh({ lab, root: process.env.GTW_PACKED_ROOT, mock, prepare })
   t.after(() => child.kill('SIGTERM'))
   const url = await address(child)
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
@@ -53,7 +55,7 @@ async function openBoard(t, lab, mock, timezoneId) {
 }
 
 test('opens in a clean DSH Web profile and navigates to Plugins', async t => {
-  const page = await openBoard(t, false)
+  const page = await openBoard(t, { lab: false })
   const board = page.locator('.gtw-board')
   await board.getByText('未安装', { exact: true }).nth(1).waitFor()
   await board.getByRole('button', { name: '打开插件管理' }).first().click()
@@ -70,7 +72,7 @@ const shot = async (page, name) => {
 
 test('uses the DSH registry and a keyless mock model to rank real plugin inputs',
   { skip: !process.env.DSH_MOCK_DIR }, async t => {
-    const page = await openBoard(t, true, process.env.DSH_MOCK_DIR)
+    const page = await openBoard(t, { mock: process.env.DSH_MOCK_DIR })
     const board = page.locator('.gtw-board')
     await button(board, '帮我排今天').click()
     await button(page.getByRole('dialog'), '开始分析').click()
@@ -79,7 +81,7 @@ test('uses the DSH registry and a keyless mock model to rank real plugin inputs'
   })
 
 test('shows both sides of a clash, rejects a split gap and retains manual planning when data or AI fails', async t => {
-  const page = await openBoard(t, true)
+  const page = await openBoard(t)
   const board = page.locator('.gtw-board')
   const modal = page.getByRole('dialog')
   await board.getByText('隔离演练', { exact: true }).waitFor()
@@ -132,7 +134,7 @@ test('shows both sides of a clash, rejects a split gap and retains manual planni
 })
 
 test('adopts locally, cancels and confirms personal writes on both platforms, retaining the original calendar', async t => {
-  const page = await openBoard(t, true)
+  const page = await openBoard(t)
   const board = page.locator('.gtw-board')
   const modal = page.getByRole('dialog')
   await button(board, '帮我排今天').click()
@@ -177,7 +179,7 @@ test('adopts locally, cancels and confirms personal writes on both platforms, re
 })
 
 test('keeps the host clock and an accepted plan across a meeting change, and separates write refusals', async t => {
-  const page = await openBoard(t, true, undefined, 'America/Los_Angeles')
+  const page = await openBoard(t, { timezoneId: 'America/Los_Angeles' })
   const board = page.locator('.gtw-board')
   const modal = page.getByRole('dialog')
   const enableDemo = async label => {
@@ -214,3 +216,79 @@ test('keeps the host clock and an accepted plan across a meeting change, and sep
   await source.getByText(/待办.*缺少写权限/).waitFor()
   await source.getByText(/日程.*写权限待核实/).waitFor()
 })
+
+const connectorRoot = process.env.DSH_CONNECTORS_DIR
+test('runs the ordinary route through both DSH account plugins and isolated CLI processes',
+  { skip: !connectorRoot || process.platform === 'win32' }, async t => {
+    const fixture = connectorFixture(connectorRoot)
+    const page = await openBoard(t, { lab: false, prepare: fixture.prepare })
+    const board = page.locator('.gtw-board')
+    const modal = page.getByRole('dialog')
+    await button(board, '来源与设置').click()
+    for (const name of ['企业微信', '飞书']) {
+      const account = modal.getByRole('region', { name, exact: true })
+      await account.getByText('已连接', { exact: true }).waitFor()
+      await button(account, '核对身份').click()
+      if (name === '企业微信') {
+        const confirmation = account.getByLabel(/我已在原客户端核对/)
+        await confirmation.waitFor()
+        assert.ok(await button(account, '试读日程').isDisabled())
+        assert.ok(await button(account, '确认此账号并读取看板').isDisabled())
+        await confirmation.check()
+      }
+      for (const kind of ['日程', '待办']) {
+        await button(account, '试读' + kind).click()
+        await account.getByText(new RegExp(kind + '.*可读取')).waitFor()
+      }
+      await button(account, '确认此账号并读取看板').click()
+      await button(account, '暂停此来源').waitFor()
+    }
+    await button(modal, '关闭').click()
+    assert.equal(await board.locator('.gt-lab').count(), 0)
+    const title = '归档项目资料'
+    assert.equal(await taskRow(board, title).count(), 2)
+    const day = midnight(Date.now(), 1)
+    for (const [source, name, hour] of [['wecom', '企业微信', 13], ['feishu', '飞书', 14]]) {
+      await button(board.locator('.gt-filters'), name).click()
+      const row = taskRow(board, title)
+      await button(row, '安排').click()
+      await modal.getByLabel('预计用时').fill('30')
+      await modal.getByLabel('日期').fill(dayKey(day))
+      await modal.getByLabel('开始').fill(hour + ':00')
+      await button(modal, '保存个人计划').click()
+      await button(row, '写入' + name + '日历').click()
+      assert.equal(fixture.read(source).writes.length, 0)
+      await button(modal, '确认创建个人日程').click()
+      await row.getByText(/已写入日历/).waitFor()
+      const records = fixture.read(source)
+      assert.equal(records.writes.length, 1)
+      const event = records.events.at(-1)
+      if (source === 'wecom') {
+        event.begin_time = wall(at(day, hour, 15))
+        event.end_time = wall(at(day, hour, 45))
+      } else {
+        event.start_time.timestamp = String(at(day, hour, 15) / 1000)
+        event.end_time.timestamp = String(at(day, hour, 45) / 1000)
+      }
+      fixture.replace(source, records)
+      await button(board, '刷新').click()
+      await board.getByText(/原端时间与提交时不同/).nth(source === 'wecom' ? 0 : 1).waitFor()
+      await board.locator('.gt-days button').nth(1).click()
+      const linked = board.locator('.gt-event').filter({ hasText: title })
+      await linked.filter({ hasText: hour + ':15–' + hour + ':45' }).waitFor()
+      assert.equal(await linked.count(), 1)
+      await button(row, '完成 ' + title).click()
+      await button(modal, '确认完成本人待办').click()
+      await row.waitFor({ state: 'detached' })
+      assert.equal(await linked.count(), 1)
+      const after = fixture.read(source)
+      assert.equal(after.writes.length, 2)
+      if (source === 'wecom') {
+        const task = after.tasks.find(item => item.todo_id === 'w-file')
+        assert.deepEqual(task.followers.map(person => person.user_status), ['finished', 'accept'])
+        assert.equal(fixture.read('feishu').writes.length, 0)
+      } else {
+        assert.equal(after.tasks.find(item => item.guid === 'f-file').status, 'done')
+      }
+    }
+  })

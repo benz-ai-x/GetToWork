@@ -15,7 +15,7 @@ Use Node.js `^24.22.3 || >=26.13.1` with npm. Point `DSH_CLI` at DSH `0.4.0-rc.2
 - `npm run dev` starts a DSH Web profile with synthetic data. Append `-- --empty` to check the unconfigured state.
 - `npm run dev:desktop` starts an isolated macOS Desktop instance.
 - `npm test` builds and runs Node test cases.
-- `npm run test:dsh` runs Playwright against a temporary DSH instance. Set `DSH_MOCK_DIR` for the keyless DSH model test.
+- `npm run test:dsh` runs Playwright against a temporary DSH instance. Set `DSH_MOCK_DIR` for the keyless model test and `DSH_CONNECTORS_DIR` for the official connector test with synthetic CLI processes on macOS or Linux.
 - `npm pack` builds a local installable archive.
 
 ## Coding Style and Naming

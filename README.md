@@ -61,6 +61,15 @@ npm run test:dsh
 npm pack
 ```
 
-`npm test` 构建并运行 Node 测试。浏览器验收使用独立的回环 DSH 服务。已有 Chromium 时可设置 `CHROMIUM_PATH` 并跳过下载。设置 `DSH_MOCK_DIR` 为已构建的 `deepseek-harness/packages/experimental/llm-mock` 绝对路径，可额外验证 DSH 模型调用。
+`npm test` 构建并运行 Node 测试。浏览器验收使用独立的回环 DSH 服务。已有 Chromium 时可设置 `CHROMIUM_PATH` 并跳过下载。以下两项测试需要本机已构建的同版本 DSH 源码，未设置对应变量时测试报告会标为跳过。
+
+- `DSH_MOCK_DIR` 加载 DSH 本机无密钥模型，验证建议能通过模型接口返回。
+- `DSH_CONNECTORS_DIR` 在 macOS 或 Linux 临时配置中加载官方企微、飞书连接插件。Get To Work 走普通模式，平台命令行程序由测试替身提供。验收身份核对、两端试读、同名待办写入、原端模拟改期和本人完成范围，不访问真实账户。
+
+```sh
+export DSH_MOCK_DIR="$PWD/../deepseek-harness/packages/experimental/llm-mock"
+export DSH_CONNECTORS_DIR="$PWD/../deepseek-harness/packages/connector"
+npm run test:dsh
+```
 
 `npm pack` 生成本地插件包，不发布到 npm。将 `GTW_PACKED_ROOT` 设为解包后的 `package/` 绝对路径，可用 `npm run test:dsh` 和 `npm run dev:desktop` 验收实际包内容。
